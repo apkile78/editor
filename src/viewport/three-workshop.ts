@@ -1,0 +1,221 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import type { SceneDocument, SceneObjectRecord } from '../core/types';
+
+interface SelectionInfo {
+  id: string;
+  name: string;
+  position: [number, number, number];
+  rotation: [number, number, number];
+  scale: [number, number, number];
+}
+
+export class ThreeWorkshop {
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 1000);
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly orbit: OrbitControls;
+  private readonly transform: TransformControls;
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly pointer = new THREE.Vector2();
+  private readonly objects = new Map<string, THREE.Mesh>();
+  private resizeObserver?: ResizeObserver;
+  private frame = 0;
+  private running = false;
+  private selected?: THREE.Mesh;
+
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly onChange: (document: SceneDocument) => void,
+    private readonly onSelection: (selection?: SelectionInfo) => void,
+  ) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.domElement.className = 'three-canvas';
+    this.host.replaceChildren(this.renderer.domElement);
+
+    this.scene.background = new THREE.Color('#171d28');
+    this.camera.position.set(6, 5, 8);
+    this.camera.lookAt(0, 0, 0);
+    this.orbit = new OrbitControls(this.camera, this.renderer.domElement);
+    this.orbit.enableDamping = true;
+    this.orbit.target.set(0, 0.5, 0);
+
+    this.scene.add(new THREE.HemisphereLight(0xd9e7ff, 0x394052, 2.1));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+    keyLight.position.set(5, 8, 5);
+    keyLight.castShadow = true;
+    this.scene.add(keyLight);
+
+    const grid = new THREE.GridHelper(20, 20, 0x50617d, 0x303b4e);
+    this.scene.add(grid);
+    const axes = new THREE.AxesHelper(1.5);
+    this.scene.add(axes);
+
+    this.transform = new TransformControls(this.camera, this.renderer.domElement);
+    this.transform.addEventListener('dragging-changed', (event) => { this.orbit.enabled = !(event as { value: boolean }).value; });
+    this.transform.addEventListener('objectChange', () => this.emitChange());
+    this.scene.add(this.transform.getHelper());
+
+    this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown);
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(this.host);
+    this.resize();
+    this.setActive(true);
+  }
+
+  private handlePointerDown = (event: PointerEvent): void => {
+    if (this.transform.axis) return;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hits = this.raycaster.intersectObjects([...this.objects.values()], false);
+    this.select(hits[0]?.object instanceof THREE.Mesh ? hits[0].object : undefined);
+  };
+
+  private animate = (): void => {
+    if (!this.running) return;
+    this.frame = requestAnimationFrame(this.animate);
+    this.orbit.update();
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  setActive(active: boolean): void {
+    if (active === this.running) return;
+    this.running = active;
+    if (active) { this.resize(); this.animate(); }
+    else cancelAnimationFrame(this.frame);
+  }
+
+  private resize(): void {
+    const width = Math.max(1, this.host.clientWidth);
+    const height = Math.max(1, this.host.clientHeight);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height, false);
+  }
+
+  add(type: SceneObjectRecord['type']): void {
+    let geometry: THREE.BufferGeometry;
+    if (type === 'sphere') geometry = new THREE.SphereGeometry(0.7, 24, 16);
+    else if (type === 'plane') geometry = new THREE.PlaneGeometry(2, 2);
+    else geometry = new THREE.BoxGeometry(1.25, 1.25, 1.25);
+    const id = crypto.randomUUID();
+    const name = type === 'box' ? 'Cube' : type === 'sphere' ? 'Sphere' : 'Plane';
+    const material = new THREE.MeshStandardMaterial({ color: type === 'plane' ? '#82a4dc' : '#7f9ed1', roughness: 0.62, metalness: 0.05 });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = name;
+    mesh.userData.editorId = id;
+    mesh.userData.editorType = type;
+    mesh.position.set(this.objects.size % 3 === 0 ? 0 : (this.objects.size % 3) - 1, type === 'plane' ? 0 : 0.7, Math.floor(this.objects.size / 3));
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    if (type === 'plane') {
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.y = 0;
+      mesh.scale.set(3, 3, 3);
+    }
+    this.scene.add(mesh);
+    this.objects.set(id, mesh);
+    this.select(mesh);
+    this.emitChange();
+  }
+
+  select(mesh?: THREE.Mesh): void {
+    this.selected = mesh;
+    if (mesh) {
+      this.transform.attach(mesh);
+      this.onSelection({
+        id: String(mesh.userData.editorId), name: mesh.name,
+        position: [mesh.position.x, mesh.position.y, mesh.position.z],
+        rotation: [mesh.rotation.x, mesh.rotation.y, mesh.rotation.z],
+        scale: [mesh.scale.x, mesh.scale.y, mesh.scale.z],
+      });
+    } else {
+      this.transform.detach();
+      this.onSelection(undefined);
+    }
+  }
+
+  setMode(mode: 'translate' | 'rotate' | 'scale'): void {
+    this.transform.setMode(mode);
+  }
+
+  setTransform(axis: 'position' | 'rotation' | 'scale', component: 0 | 1 | 2, value: number): void {
+    if (!this.selected || !Number.isFinite(value)) return;
+    if (axis === 'rotation') {
+      if (component === 0) this.selected.rotation.x = value;
+      else if (component === 1) this.selected.rotation.y = value;
+      else this.selected.rotation.z = value;
+    } else {
+      this.selected[axis].setComponent(component, value);
+    }
+    this.emitChange();
+    this.onSelection({
+      id: String(this.selected.userData.editorId), name: this.selected.name,
+      position: [this.selected.position.x, this.selected.position.y, this.selected.position.z],
+      rotation: [this.selected.rotation.x, this.selected.rotation.y, this.selected.rotation.z],
+      scale: [this.selected.scale.x, this.selected.scale.y, this.selected.scale.z],
+    });
+  }
+
+  load(document: SceneDocument): void {
+    for (const mesh of this.objects.values()) {
+      this.scene.remove(mesh);
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+    }
+    this.objects.clear();
+    for (const item of document.objects) {
+      let geometry: THREE.BufferGeometry;
+      if (item.type === 'sphere') geometry = new THREE.SphereGeometry(0.7, 24, 16);
+      else if (item.type === 'plane') geometry = new THREE.PlaneGeometry(2, 2);
+      else geometry = new THREE.BoxGeometry(1.25, 1.25, 1.25);
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: item.color, roughness: 0.62 }));
+      mesh.name = item.name;
+      mesh.userData.editorId = item.id;
+      mesh.userData.editorType = item.type;
+      mesh.position.fromArray(item.position);
+      mesh.rotation.fromArray(item.rotation);
+      mesh.scale.fromArray(item.scale);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+      this.objects.set(item.id, mesh);
+    }
+    this.select(undefined);
+  }
+
+  document(): SceneDocument {
+    return {
+      version: 1,
+      objects: [...this.objects.values()].map((mesh) => ({
+        id: String(mesh.userData.editorId),
+        name: mesh.name,
+        type: (mesh.userData.editorType || 'box') as SceneObjectRecord['type'],
+        position: [mesh.position.x, mesh.position.y, mesh.position.z],
+        rotation: [mesh.rotation.x, mesh.rotation.y, mesh.rotation.z],
+        scale: [mesh.scale.x, mesh.scale.y, mesh.scale.z],
+        color: `#${(mesh.material as THREE.MeshStandardMaterial).color.getHexString()}`,
+      })),
+    };
+  }
+
+  private emitChange(): void { this.onChange(this.document()); }
+
+  dispose(): void {
+    this.running = false;
+    cancelAnimationFrame(this.frame);
+    this.resizeObserver?.disconnect();
+    this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
+    this.orbit.dispose();
+    this.transform.dispose();
+    this.renderer.dispose();
+    this.host.replaceChildren();
+  }
+}

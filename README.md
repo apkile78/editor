@@ -1,48 +1,110 @@
-browser project editor
+# Editor
 
-static, GitHub Pages-friendly code editor for working with project folders in a browser. It uses CodeMirror 5 for editing, JSZip for archive import/export, IndexedDB for local workspace persistence, and a small service worker to serve project files to the preview frame.
+**Editor** is a local-first, browser-native development and creation environment. This repository is the clean Foundation 1.0 rebuild. The earlier Orbit prototype is a feature reference only; its implementation is not carried forward.
 
-## Run it on GitHub Pages
+## What is in this foundation build
 
-1. Create a GitHub repository for the editor.
-2. Upload **all files in this folder** to the repository root (`index.html`, `styles.css`, `app.js`, and `sw.js`).
-3. In the repository, open **Settings → Pages**.
-4. Set the source to **Deploy from a branch**, select your default branch, choose `/(root)`, and save.
-5. Open the published HTTPS Pages URL. The editor's file and folder pickers, IndexedDB workspace, and service-worker preview are designed for a secure hosted origin.
+- TypeScript application architecture built with Vite.
+- CodeMirror 6 source editor with common language modes.
+- Three.js 3D Workshop viewport with orbit navigation, cube/sphere/plane creation, transform gizmos, and editable position/rotation/scale fields.
+- Shared project/file records used by the code and 3D workspaces.
+- Local projects stored in IndexedDB.
+- Large binary blobs use the Origin Private File System (OPFS) when available, with IndexedDB Blob storage as a fallback.
+- Open a Chromebook folder using the File System Access API. Folder contents are indexed by path/metadata and read lazily when opened, rather than copied into memory up front.
+- Explicit save-back to a connected local folder, including tracked file deletions.
+- Multi-file import directly from the Chromebook Files picker, individual-file export, and ZIP import/export; ZIP compression/decompression runs in a Web Worker.
+- Virtualized file-tree rows so large folder listings do not create a DOM node for every file at once.
+- Resizable explorer, inspector, and output panels; panel sizes are saved as a local UI preference.
+- GitHub Pages deployment workflow and an installable PWA shell that pre-caches the bundled application and worker assets for offline reopening after the first successful online install.
+- Bundled dependencies: no CDN is required to load the application.
 
-There is no build step. CodeMirror and JSZip are loaded from cdnjs, so the first page load needs an internet connection.
+## Workspaces
 
-## Use it
-
-- **Open folder** — use the browser folder picker when available. On browsers without it, the editor falls back to a folder-enabled file picker.
-- **Open ZIP** — unpack a project archive into the workspace.
-- **Files** — add individual files from the Chromebook Files app.
-- **New file** — create a file. Enter a path such as `src/app.js` to create nested folders as needed.
-- **Save folder** — write the workspace back into the folder originally opened. The browser may ask you to grant write permission again.
-- **Export ZIP** — download the entire workspace as an archive.
-- **Run preview** — serve an HTML entry point with its original relative paths. This supports regular browser features including Canvas, WebGL, WebGL 2, JavaScript modules, and WASM when the imported project itself is browser-ready.
-
-Edits autosave into this browser's IndexedDB storage. That is local to the current browser profile and site origin; it is not automatically synced to GitHub or another device. Export a ZIP or save back to the opened folder for a portable copy.
-
-## Runtime boundaries
-
-Orbit is an editor and static browser preview, not a remote development container. It does **not** include a terminal, Node.js, npm/pnpm/yarn installation, native compilers, backend processes, Docker, or Windows executable runtime. Files such as `.exe`, `.dll`, `.wasm`, images, fonts, and other binary assets can be opened in a basic hexadecimal view, but editing arbitrary binary formats safely requires format-specific tools.
-
-The preview is sandboxed. Some applications need capabilities that a sandboxed iframe does not provide, such as unrestricted popups, top-level navigation, cross-origin isolation for `SharedArrayBuffer`, or server-side APIs. Projects with build steps (for example, TypeScript/React/Vite source that normally needs a bundler) need to be prebuilt into browser-ready files before previewing. Relative paths are the most dependable; absolute paths and application-specific routing may need adjustment for the preview URL prefix.
-
-## Large projects
-
-The file explorer only renders the visible portion of its tree, and editor documents use CodeMirror's viewport rendering. Project contents are loaded from IndexedDB as individual files rather than all being held in the editor at once. Browser storage quotas and available memory still apply. ZIP import/export must process archive data in browser memory, so opening a very large folder directly is preferable to importing an equally large ZIP.
-
-## Keyboard shortcuts
-
-| Shortcut | Action |
+| Workspace | Foundation status |
 | --- | --- |
-| `Ctrl/Cmd + S` | Save current editor buffer to browser storage |
-| `Ctrl/Cmd + P` | Focus file filter |
-| `Ctrl/Cmd + backtick` | Toggle preview panel |
-| `Ctrl/Cmd + Alt + N` | Create a file |
+| Code Studio | Working source editor and local project files |
+| 3D Workshop | Working starter scene viewport and primitive/transform editing |
+| Game Studio | Workspace entry point; scene/game tools are future work |
+| Visual Studio | Workspace entry point; layout/design tools are future work |
 
-## Notes
+The 3D Workshop currently demonstrates the shared-scene-data architecture. It is **not yet a full Blender replacement**: mesh topology tools, materials UI, UV editor, rigging, animation, model import/export, and asset pipeline integration are later milestones.
 
-This is an initial, lightweight implementation. It does not currently provide Git operations, a terminal, integrated package management, language-server intelligence, collaborative editing, or a full console/debugger. The browser's own developer tools remain available for preview debugging.
+## Run locally
+
+Requirements: Node.js 22.12 or newer and npm.
+
+```bash
+npm install
+npm run dev
+```
+
+Vite prints a local development URL. Open it in Chrome or another modern browser.
+
+Build the static site:
+
+```bash
+npm run build
+npm run preview
+```
+
+The production build is written to `dist/`.
+
+## Deploy to GitHub Pages
+
+1. Create a GitHub repository and put the contents of this project in its `main` branch.
+2. In repository **Settings → Pages**, set the build/deploy source to **GitHub Actions**.
+3. Push to `main` or manually start **Deploy Editor to GitHub Pages** from the Actions tab.
+4. Open the Pages URL shown by the deployment workflow.
+
+Vite uses relative asset paths so the build can be hosted at a GitHub Pages repository subpath.
+
+## Local-first privacy model
+
+- Projects are created locally in the browser. There is no project upload endpoint in this application.
+- Opening a folder requires a direct browser picker action and a permission grant.
+- Folder edits and queued deletions are written back only when the user selects **Save folder**. Pending editor autosaves are flushed before project switching, ZIP export, or folder write-back.
+- ZIP import and export are local browser operations.
+- GitHub authentication, cloning, pushing, and remote synchronization are not implemented in this foundation build. GitHub will remain optional and explicit when added.
+- The app does not include analytics or remote fonts. Runtime dependencies are bundled by Vite.
+
+### Browser storage notes
+
+IndexedDB stores project metadata and file records. For binary file blobs at least 2 MiB, Editor attempts to use OPFS; if OPFS is unavailable or cannot accept a file, it falls back to IndexedDB. Browser storage is still subject to browser quota and user-cleared site data. **Export ZIP backups and/or keep a connected Chromebook folder copy; do not treat browser storage as your only backup.**
+
+The File System Access API requires a secure context and browser support. GitHub Pages is HTTPS, but another browser may not offer the folder picker. ZIP import/export is the fallback.
+
+## Large folder behavior
+
+Opening a Chromebook folder builds a path/metadata index and does not read the contents of every file immediately. File bytes are read only when opened, edited, imported, or exported; folder export/save hydrates one file at a time. Text files larger than 20 MiB are treated as binary in this foundation build to avoid loading very large documents into the editor. Common generated/dependency directories are skipped when indexing a folder: `.git`, `node_modules`, `.next`, `.nuxt`, `.cache`, `.turbo`, `dist`, `build`, `coverage`, `.venv`, and `venv`. ZIP imports do not apply this folder-index exclusion list.
+
+The file tree virtualizes rendered rows. This is an initial performance foundation, not a guarantee for arbitrarily large repositories; further indexing, filtering, `.gitignore` support, and progressive ZIP streaming are planned.
+
+## Technology stack
+
+| Technology | Role |
+| --- | --- |
+| TypeScript | Main application architecture |
+| Vite | Build system and dependency bundling |
+| CodeMirror 6 | Source editing |
+| Three.js | 3D viewport and modeling foundation |
+| WebGL 2 | Graphics compatibility baseline for the 3D renderer |
+| WebGPU | Future advanced graphics path where supported |
+| IndexedDB / OPFS | Local project metadata, recovery, and binary storage |
+| File System Access API | Direct Chromebook folder access |
+| JSZip | ZIP archive encoding/decoding |
+| Web Workers | Background ZIP work |
+
+## Next implementation milestones
+
+1. Project operations: rename/move/delete folders, `.gitignore`, project settings, robust recovery, and more comprehensive folder sync/deletion handling.
+2. Code Studio: global search/replace, split editors, improved completion/language services, diagnostics, formatter integration, and file history.
+3. Browser runtime: project server/preview with correct relative file URLs, JavaScript console, error reporting, WebGL/WebGL 2, WASM, and WebGPU capability checks.
+4. Shared asset registry: asset metadata, references, dependency tracking, and cross-workspace undo/history.
+5. Game Studio: 2D/3D scene editing, animation, physics, visual scripting, and play-test workflow.
+6. 3D Workshop: mesh tools, materials, UVs, model import/export, and direct Game Studio asset handoff.
+7. Visual Studio: visual interface/layout design backed by the same project model.
+8. Optional GitHub integration, broader offline verification, and PWA polish.
+
+## License
+
+Choose and add a project license before public distribution. Third-party packages retain their own licenses; see their package metadata.
