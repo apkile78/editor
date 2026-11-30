@@ -18,6 +18,43 @@ export interface ProjectFileRecord {
   size: number;
   updatedAt: number;
   external?: boolean;
+  /** Original connected-folder path when this external file has been moved locally. */
+  externalSourcePath?: string;
+  /** Size and modification time observed when a connected-folder file was indexed. */
+  externalBaseline?: { size: number; lastModified: number };
+  /** True only on a freshly read record when the connected source changed since indexing. */
+  externalChanged?: boolean;
+}
+
+export interface FileVersionRecord {
+  projectId: string;
+  path: string;
+  createdAt: number;
+  content: string;
+  size: number;
+  reason: 'checkpoint' | 'manual';
+}
+
+
+export interface TextEditHistoryEntry {
+  path: string;
+  before: string;
+  after: string;
+  createdAt: number;
+}
+
+export interface ProjectTextEditHistory {
+  projectId: string;
+  undo: TextEditHistoryEntry[];
+  redo: TextEditHistoryEntry[];
+}
+
+export interface RecoveryDraftRecord {
+  projectId: string;
+  path: string;
+  content: string;
+  updatedAt: number;
+  baseUpdatedAt: number;
 }
 
 export interface ProjectFileHandleRecord {
@@ -25,7 +62,12 @@ export interface ProjectFileHandleRecord {
   handle: EditorDirectoryHandle;
   label: string;
   connectedAt: number;
+  /** Legacy queued paths from earlier builds; new deletes use explicit file/directory records. */
   deletedPaths?: string[];
+  deletedFileBaselines?: Array<{ path: string; size: number; lastModified: number }>;
+  deletedDirectories?: string[];
+  skippedDeletionPaths?: string[];
+  forcedDeletionPaths?: string[];
 }
 
 export interface SceneObjectRecord {

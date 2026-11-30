@@ -56,6 +56,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent-stro
 .icon-button { min-width: 30px; font-size: 16px; }
 .top-action { font-size: 11px; font-weight: 600; }
 .icon-button:hover, .top-action:hover { background: var(--panel-hover); border-color: var(--border); color: var(--text); }
+.top-action:disabled { opacity: .38; cursor: not-allowed; }
+.top-action:disabled:hover { background: transparent; border-color: transparent; color: #a8b3c6; }
 .top-action.primary, .primary-button { color: #111827; background: #a5c0f6; border: 1px solid #a5c0f6; font-weight: 700; }
 .top-action.primary:hover, .primary-button:hover { background: #bdd0fa; border-color: #bdd0fa; color: #111827; }
 
@@ -126,6 +128,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent-stro
 .welcome-empty p { max-width: 440px; color: #8d9ab0; font-size: 12px; line-height: 1.8; margin: 0 0 20px; }
 .primary-button, .secondary-button { border-radius: 6px; height: 32px; padding: 0 13px; cursor: pointer; font-size: 11px; }
 .secondary-button { border: 1px solid var(--border); background: #202735; color: #c3cee0; }
+.danger-button { height: 30px; padding: 0 10px; border: 1px solid #69464e; border-radius: 6px; background: #302229; color: #efb8bd; font-size: 10px; cursor: pointer; }
+.danger-button:hover { background: #462a32; border-color: #9a5c66; }
 
 .scene-surface { position: relative; background: #171d28; }
 .scene-viewport { position: absolute; inset: 0; }
@@ -249,4 +253,59 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent-stro
   .template-grid { grid-template-columns: 1fr; }
   .template-card { min-height: 75px; }
   .status-right { display: none; }
+}
+
+
+/* Foundation 0.2: project operations and local search */
+.search-options { display: flex; gap: 18px; margin: 12px 0; color: #aebbd0; font-size: 12px; }
+.search-options label { display: inline-flex; align-items: center; gap: 7px; }
+.search-options input { accent-color: #83a9ff; }
+.search-filter-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
+.search-filter-grid label { min-width: 0; }
+.search-actions { display: flex; justify-content: flex-end; gap: 8px; margin: 14px 0 10px; }
+.search-summary { color: #9baac0; font-size: 12px; padding: 8px 0; border-top: 1px solid #2a3445; }
+.search-results { max-height: min(36vh, 340px); overflow: auto; display: grid; gap: 4px; }
+.search-result { display: grid; gap: 4px; width: 100%; padding: 9px 10px; border: 1px solid transparent; border-radius: 6px; background: #1b2331; color: #dbe5f5; text-align: left; cursor: pointer; }
+.search-result:hover { border-color: #4b6388; background: #222d40; }
+.search-result-path { color: #8eafe7; font-size: 11px; }
+.search-result-preview { overflow: hidden; color: #c5cede; font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; text-overflow: ellipsis; white-space: nowrap; }
+.settings-row { display: flex; justify-content: space-between; gap: 14px; padding: 10px 0; border-bottom: 1px solid #2a3445; color: #9baac0; font-size: 12px; }
+.settings-row strong { color: #e2eaf7; font-weight: 550; text-align: right; }
+@media (max-width: 760px) { .search-filter-grid { grid-template-columns: 1fr; } }
+
+
+/* Foundation 0.3: local recovery, file history, and folder conflict review */
+.history-actions { display: flex; justify-content: flex-end; margin: 0 0 12px; }
+.history-list { display: grid; gap: 7px; max-height: min(48vh, 430px); overflow: auto; }
+.history-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 11px; border: 1px solid #303b4d; border-radius: 7px; background: #202735; }
+.history-copy { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
+.history-copy strong { color: #dce5f4; font-size: 11px; font-weight: 600; }
+.history-copy small { color: #8997ad; font-size: 9px; }
+
+.conflict-list { display: grid; gap: 8px; max-height: min(52vh, 460px); overflow: auto; }
+.conflict-item { display: grid; gap: 10px; padding: 11px; border: 1px solid #4b4550; border-radius: 7px; background: #242631; }
+.conflict-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
+
+
+/* Foundation 0.5: project lifecycle and local storage overview */
+.recent-project-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; align-items: center; }
+.recent-project-row .recent-project { width: 100%; min-width: 0; }
+.recent-project-actions { display: flex; gap: 5px; }
+.recent-project-actions .secondary-button, .recent-project-actions .danger-button { height: 29px; padding: 0 8px; font-size: 9px; }
+.storage-summary-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-bottom: 10px; }
+.storage-summary-card { display: grid; gap: 5px; padding: 13px; border: 1px solid #303b4d; border-radius: 7px; background: #202735; }
+.storage-summary-card span, .storage-breakdown span { color: #98a7bd; font-size: 10px; }
+.storage-summary-card strong { color: #e4ecf8; font-size: 17px; font-weight: 650; }
+.storage-summary-card small, .storage-note { color: #8695ab; font-size: 9px; line-height: 1.6; }
+.storage-section-title { margin: 18px 0 8px; color: #dce5f4; font-size: 12px; }
+.storage-breakdown { display: grid; gap: 0; }
+.storage-breakdown > div { display: flex; justify-content: space-between; gap: 14px; padding: 9px 0; border-bottom: 1px solid #2a3445; }
+.storage-breakdown strong { color: #dce5f4; font-size: 10px; font-weight: 550; }
+.storage-breakdown .storage-total { margin-top: 3px; border-bottom: 0; }
+.storage-breakdown .storage-total span, .storage-breakdown .storage-total strong { color: #e4ecf8; font-weight: 700; }
+.storage-note { margin: 10px 0 0; }
+@media (max-width: 520px) {
+  .recent-project-row { grid-template-columns: minmax(0, 1fr); }
+  .recent-project-actions { justify-content: flex-end; }
+  .storage-summary-grid { grid-template-columns: 1fr; }
 }

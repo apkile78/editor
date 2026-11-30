@@ -5,8 +5,9 @@ import { AssetRegistry } from './core/asset-registry';
 import { ThreeWorkshop } from './viewport/three-workshop';
 import type { ProjectFileRecord, ProjectRecord, SceneDocument, SceneObjectRecord, TreeNode, WorkspaceId } from './core/types';
 import { SCENE_FILE_PATH } from './core/types';
-import { createBlankProject, createDirectory, createFile, createGameProject, createWebProject, deleteProjectFile, downloadBlob, exportProjectZip, importFilesIntoProject, importZip, loadProjectFile, openFolderAsProject, saveProjectToFolder, saveTextFile } from './core/projects';
-import { getFile, getFiles, getProject, listProjects } from './core/storage';
+import { createBlankProject, createDirectory, createFile, createGameProject, createWebProject, downloadBlob, exportProjectZip, importFilesIntoProject, importZip, loadProjectFile, openFolderAsProject, saveProjectToFolder, saveTextFile, hasConnectedFolder, moveProjectPath, deleteProjectPath, renameProject, duplicateProject, FolderSyncConflictError, resolveFolderConflict } from './core/projects';
+import { applyTextEdit, createFileVersion, deleteRecoveryDraft, deleteProject as deleteStoredProject, getFile, getFileVersion, getFiles, getProject, getProjectStorageStats, getRecoveryDraft, getFolderHandle, getTextEditHistory, listFileVersions, listProjects, putRecoveryDraft } from './core/storage';
+import { searchProject, replaceInProject, type SearchMatch } from './core/search';
 
 const rootNode = document.querySelector<HTMLElement>('#app');
 if (!rootNode) throw new Error('Application root element is missing.');
@@ -30,15 +31,17 @@ const state: {
   assetRegistry?: AssetRegistry;
   sceneSaveTimers: Map<string, number>;
   fileSaveTimers: Map<string, number>;
-  pendingFileWrites: Map<string, { projectId: string; path: string; content: string }>;
+  pendingFileWrites: Map<string, { projectId: string; path: string; content: string; previousContent?: string }>;
   pendingSceneWrites: Map<string, SceneDocument>;
+  draftSaveTimers: Map<string, number>;
+  recoveryWrites: Map<string, Promise<void>>;
   collapsed: Set<string>;
   selectedTreePath?: string;
   bottomVisible: boolean;
   bottomMode: 'output' | 'problems' | 'console';
   treeNodes: TreeNode[];
   treeRows: VisibleTreeItem[];
-} = { files: [], openTabs: [], workspace: 'code', collapsed: new Set(), bottomVisible: true, bottomMode: 'output', treeNodes: [], treeRows: [], sceneSaveTimers: new Map(), fileSaveTimers: new Map(), pendingFileWrites: new Map(), pendingSceneWrites: new Map() };
+} = { files: [], openTabs: [], workspace: 'code', collapsed: new Set(), bottomVisible: true, bottomMode: 'output', treeNodes: [], treeRows: [], sceneSaveTimers: new Map(), fileSaveTimers: new Map(), pendingFileWrites: new Map(), pendingSceneWrites: new Map(), draftSaveTimers: new Map(), recoveryWrites: new Map() };
 
 const codeHost = el<HTMLDivElement>('#code-editor-host');
 const editorEmpty = el<HTMLDivElement>('#editor-empty');
@@ -63,6 +66,48 @@ function toast(message: string, tone: 'normal' | 'error' = 'normal'): void {
 }
 
 function setStatus(message: string): void { el('#status-message').textContent = message; }
+
+async function refreshEditHistoryControls(projectId = state.project?.id): Promise<void> {
+  const undoButtons = document.querySelectorAll<HTMLButtonElement>('[data-action="undo-saved-edit"]');
+  const redoButtons = document.querySelectorAll<HTMLButtonElement>('[data-action="redo-saved-edit"]');
+  if (!projectId) {
+    undoButtons.forEach((button) => { button.disabled = true; });
+    redoButtons.forEach((button) => { button.disabled = true; });
+    return;
+  }
+  try {
+    const history = await getTextEditHistory(projectId);
+    if (state.project?.id !== projectId) return;
+    undoButtons.forEach((button) => { button.disabled = history.undo.length === 0; });
+    redoButtons.forEach((button) => { button.disabled = history.redo.length === 0; });
+  } catch (error) {
+    log(error instanceof Error ? error.message : 'Could not read edit history.', 'error');
+  }
+}
+
+async function performSavedTextEdit(direction: 'undo' | 'redo'): Promise<void> {
+  if (!state.project) return;
+  const projectId = state.project.id;
+  try {
+    await flushPendingWrites(projectId);
+    const result = await applyTextEdit(projectId, direction);
+    if (!result) { toast(direction === 'undo' ? 'There are no saved edits to undo.' : 'There are no saved edits to redo.'); return; }
+    await refreshProject();
+    if (state.project?.id === projectId && state.activePath === result.path) await openFile(result.path);
+    if (result.path === SCENE_FILE_PATH && state.project?.id === projectId && state.scene) {
+      try {
+        const sceneDocument = JSON.parse(result.content) as SceneDocument;
+        if (sceneDocument.version === 1 && Array.isArray(sceneDocument.objects)) state.scene.load(sceneDocument);
+      } catch { log('Scene JSON has a parse error; the last valid 3D scene remains active.', 'error'); }
+    }
+    await refreshEditHistoryControls(projectId);
+    setStatus(`${direction === 'undo' ? 'Undid' : 'Redid'} saved edit in ${result.path}`);
+    toast(`${direction === 'undo' ? 'Undid' : 'Redid'} saved edit in ${result.path}.`);
+  } catch (error) {
+    toast(error instanceof Error ? error.message : `Could not ${direction} the saved edit.`, 'error');
+    await refreshEditHistoryControls(projectId);
+  }
+}
 
 const layoutSizes = { sidebar: 245, inspector: 254, bottom: 164 };
 const LAYOUT_STORAGE_KEY = 'editor-layout-v1';
@@ -277,12 +322,16 @@ function isTextRecord(file: ProjectFileRecord): boolean { return typeof file.con
 
 async function openFile(path: string): Promise<void> {
   if (!state.project) return;
-  let file = await getFile(state.project.id, path);
+  const projectId = state.project.id;
+  let file = await getFile(projectId, path);
   if (!file || file.kind !== 'file') return;
   if (file.external) {
-    try { file = await loadProjectFile(state.project.id, path); }
+    try { file = await loadProjectFile(projectId, path); }
     catch (error) { toast(error instanceof Error ? error.message : 'Could not read file from the connected folder.', 'error'); return; }
+    const indexed = state.files.find((item) => item.path === path);
+    if (indexed) { indexed.updatedAt = file.updatedAt; indexed.size = file.size; indexed.externalBaseline = file.externalBaseline; }
   }
+  if (file.externalChanged) toast(`“${path}” changed in the connected folder. The latest external copy was loaded.`, 'error');
   state.selectedTreePath = path;
   state.activePath = path;
   if (!state.openTabs.includes(path)) state.openTabs.push(path);
@@ -295,9 +344,34 @@ async function openFile(path: string): Promise<void> {
     el('#binary-view').classList.remove('visible');
     codeHost.style.display = 'block';
     editorEmpty.classList.add('hidden');
+    let content = file.content as string;
+    let recovered = false;
+    try {
+      const draft = await getRecoveryDraft(projectId, path);
+      if (draft && draft.content !== content) {
+        const baseChanged = draft.baseUpdatedAt > 0 && file.updatedAt > 0 && draft.baseUpdatedAt !== file.updatedAt;
+        const detail = baseChanged ? '\nThe saved file changed after this draft was made.' : '';
+        if (window.confirm(`Editor found an unsaved recovery draft for “${path}” from ${new Date(draft.updatedAt).toLocaleString()}.${detail}\n\nRestore the recovered text?`)) {
+          content = draft.content;
+          recovered = true;
+        } else {
+          await deleteRecoveryDraft(projectId, path);
+        }
+      } else if (draft) {
+        await deleteRecoveryDraft(projectId, path);
+      }
+    } catch (error) {
+      log(error instanceof Error ? error.message : 'Could not check recovery drafts.', 'error');
+    }
     state.editor ??= new CodeEditor(codeHost);
-    state.editor.open(path, file.content as string, (value) => queueFileSave(path, value));
+    const originalContent = file.content as string;
+    state.editor.open(path, content, (value) => queueFileSave(path, value, originalContent));
     state.editor.focus();
+    void refreshEditHistoryControls(projectId);
+    if (recovered) {
+      queueFileSave(path, content, originalContent);
+      toast(`Recovered draft for ${path}.`);
+    }
   } else {
     codeHost.style.display = 'none';
     state.editor?.destroy();
@@ -310,20 +384,69 @@ async function openFile(path: string): Promise<void> {
   }
 }
 
-function queueFileSave(path: string, content: string): void {
+const MAX_RECOVERY_DRAFT_BYTES = 2 * 1024 * 1024;
+
+function recoveryDraftFor(pending: { projectId: string; path: string; content: string }): { projectId: string; path: string; content: string; updatedAt: number; baseUpdatedAt: number } {
+  const base = state.files.find((file) => file.path === pending.path);
+  return {
+    projectId: pending.projectId,
+    path: pending.path,
+    content: pending.content,
+    updatedAt: Date.now(),
+    baseUpdatedAt: base?.updatedAt ?? 0,
+  };
+}
+
+async function persistRecoveryDraft(pending: { projectId: string; path: string; content: string }): Promise<void> {
+  if (new Blob([pending.content]).size > MAX_RECOVERY_DRAFT_BYTES) {
+    await deleteRecoveryDraft(pending.projectId, pending.path);
+    return;
+  }
+  await putRecoveryDraft(recoveryDraftFor(pending));
+}
+
+function queueFileSave(path: string, content: string, previousContent?: string): void {
   if (!state.project) return;
   const projectId = state.project.id;
   const key = `${projectId}\u0000${path}`;
-  const pending = { projectId, path, content };
+  const pending = { projectId, path, content, previousContent };
   state.pendingFileWrites.set(key, pending);
   setStatus('Unsaved changes…');
+  const oldDraftTimer = state.draftSaveTimers.get(key);
+  if (oldDraftTimer) window.clearTimeout(oldDraftTimer);
+  const draftTimer = window.setTimeout(() => {
+    const priorWrite = state.recoveryWrites.get(key) ?? Promise.resolve();
+    const write = priorWrite.catch(() => undefined).then(() => persistRecoveryDraft(pending)).catch((error) => {
+      log(error instanceof Error ? error.message : 'Recovery draft could not be stored.', 'error');
+    });
+    state.recoveryWrites.set(key, write);
+    void write.finally(() => { if (state.recoveryWrites.get(key) === write) state.recoveryWrites.delete(key); });
+    if (state.draftSaveTimers.get(key) === draftTimer) state.draftSaveTimers.delete(key);
+  }, 180);
+  state.draftSaveTimers.set(key, draftTimer);
+
   const previousTimer = state.fileSaveTimers.get(key);
   if (previousTimer) window.clearTimeout(previousTimer);
   const timer = window.setTimeout(async () => {
     try {
       if (state.pendingFileWrites.get(key) !== pending) return;
-      await saveTextFile(projectId, path, content);
-      if (state.pendingFileWrites.get(key) === pending) state.pendingFileWrites.delete(key);
+      const queuedDraftTimer = state.draftSaveTimers.get(key);
+      if (queuedDraftTimer) {
+        window.clearTimeout(queuedDraftTimer);
+        state.draftSaveTimers.delete(key);
+        const priorWrite = state.recoveryWrites.get(key) ?? Promise.resolve();
+        const write = priorWrite.catch(() => undefined).then(() => persistRecoveryDraft(pending)).catch((error) => {
+          log(error instanceof Error ? error.message : 'Recovery draft could not be stored.', 'error');
+        });
+        state.recoveryWrites.set(key, write);
+        void write.finally(() => { if (state.recoveryWrites.get(key) === write) state.recoveryWrites.delete(key); });
+      }
+      await state.recoveryWrites.get(key);
+      await saveTextFile(projectId, path, content, previousContent);
+      if (state.pendingFileWrites.get(key) === pending) {
+        state.pendingFileWrites.delete(key);
+        await deleteRecoveryDraft(projectId, path);
+      }
       if (state.project?.id === projectId && path === SCENE_FILE_PATH && state.scene) {
         try {
           const sceneDocument = JSON.parse(content) as SceneDocument;
@@ -332,7 +455,8 @@ function queueFileSave(path: string, content: string): void {
       }
       if (state.project?.id === projectId) {
         reflectSavedText(projectId, path, content);
-        setStatus('All changes saved locally');
+        void refreshEditHistoryControls(projectId);
+        if (state.pendingFileWrites.get(key) === undefined) setStatus('All changes saved locally');
       }
     } catch (error) {
       log(error instanceof Error ? error.message : 'Could not save file.', 'error');
@@ -340,7 +464,7 @@ function queueFileSave(path: string, content: string): void {
     } finally {
       if (state.fileSaveTimers.get(key) === timer) state.fileSaveTimers.delete(key);
     }
-  }, 450);
+  }, 650);
   state.fileSaveTimers.set(key, timer);
 }
 
@@ -393,6 +517,7 @@ async function switchProject(project: ProjectRecord): Promise<void> {
   }
   await setWorkspace('code');
   log(`Opened local project “${project.name}”.`);
+  await refreshEditHistoryControls(project.id);
   setStatus('Project ready');
 }
 
@@ -428,8 +553,8 @@ async function showNewProjectDialog(): Promise<void> {
 
 async function showProjectsDialog(): Promise<void> {
   const projects = await listProjects();
-  const rows = projects.map((project) => `<button class="recent-project" data-project-id="${safeText(project.id)}"><span class="recent-project-icon">▤</span><span class="recent-project-main"><strong>${safeText(project.name)}</strong><small>Local project · updated ${new Date(project.updatedAt).toLocaleString()}</small></span><span class="recent-arrow">↗</span></button>`).join('');
-  modal(`<div class="modal-header"><div><div class="eyebrow">WORKSPACES</div><h2>Open a project</h2><p>Choose a project saved in this browser, or create/import a local project.</p></div><button class="modal-close" data-modal-close>×</button></div><div class="recent-list">${rows || '<div class="empty-recent">No browser projects yet.</div>'}</div><div class="modal-footer"><span class="privacy-note">Local projects only</span><button class="primary-button" data-action="new-from-projects">New project</button></div>`);
+  const rows = projects.map((project) => `<div class="recent-project-row"><button class="recent-project" data-project-id="${safeText(project.id)}"><span class="recent-project-icon">▤</span><span class="recent-project-main"><strong>${safeText(project.name)}</strong><small>Local project · updated ${new Date(project.updatedAt).toLocaleString()}</small></span><span class="recent-arrow">↗</span></button><div class="recent-project-actions"><button class="secondary-button" data-project-duplicate="${safeText(project.id)}" title="Create an independent local copy">Duplicate</button><button class="danger-button" data-project-delete="${safeText(project.id)}" title="Delete this local project">Delete</button></div></div>`).join('');
+  modal(`<div class="modal-header"><div><div class="eyebrow">WORKSPACES</div><h2>Open a project</h2><p>Choose a project saved in this browser, duplicate it, or remove its local copy.</p></div><button class="modal-close" data-modal-close>×</button></div><div class="recent-list">${rows || '<div class="empty-recent">No browser projects yet.</div>'}</div><div class="modal-footer"><span class="privacy-note">Deleting here never deletes files in a connected Chromebook folder.</span><button class="primary-button" data-action="new-from-projects">New project</button></div>`);
   modalRoot.querySelector('[data-modal-close]')?.addEventListener('click', closeModal);
   modalRoot.querySelectorAll<HTMLButtonElement>('[data-project-id]').forEach((button) => button.addEventListener('click', async () => {
     const chosen = projects.find((project) => project.id === button.dataset.projectId);
@@ -439,7 +564,253 @@ async function showProjectsDialog(): Promise<void> {
       catch (error) { toast(error instanceof Error ? error.message : 'Could not save pending changes before switching.', 'error'); }
     }
   }));
+  modalRoot.querySelectorAll<HTMLButtonElement>('[data-project-duplicate]').forEach((button) => button.addEventListener('click', async () => {
+    const chosen = projects.find((project) => project.id === button.dataset.projectDuplicate);
+    if (chosen) await duplicateProjectFromList(chosen);
+  }));
+  modalRoot.querySelectorAll<HTMLButtonElement>('[data-project-delete]').forEach((button) => button.addEventListener('click', async () => {
+    const chosen = projects.find((project) => project.id === button.dataset.projectDelete);
+    if (chosen) await deleteProjectFromList(chosen);
+  }));
   modalRoot.querySelector('[data-action="new-from-projects"]')?.addEventListener('click', () => void showNewProjectDialog());
+}
+
+async function duplicateProjectFromList(project: ProjectRecord): Promise<void> {
+  const requestedName = window.prompt('Name for the duplicate project:', `${project.name} copy`);
+  if (requestedName === null) return;
+  const name = requestedName.trim();
+  if (!name) { toast('Project name cannot be empty.', 'error'); return; }
+  try {
+    if (state.project?.id === project.id) await flushPendingWrites(project.id);
+    setStatus(`Duplicating ${project.name}…`);
+    const copy = await duplicateProject(project.id, name);
+    closeModal();
+    await switchProject(copy);
+    toast(`Created independent copy “${copy.name}”.`);
+  } catch (error) {
+    setStatus('Project duplication stopped');
+    toast(error instanceof Error ? error.message : 'Could not duplicate project.', 'error');
+  }
+}
+
+async function deleteProjectFromList(project: ProjectRecord): Promise<void> {
+  const active = state.project?.id === project.id;
+  const confirmed = window.confirm(`Delete the local Editor project “${project.name}” and its local history? This cannot be undone. Unsaved local changes and recovery drafts will be removed. This does not write to or delete files in any connected Chromebook folder.`);
+  if (!confirmed) return;
+  try {
+    if (active) await flushPendingWrites(project.id);
+    await deleteStoredProject(project.id);
+    toast(`Deleted local project “${project.name}”.`);
+    if (active) {
+      const remaining = (await listProjects())[0];
+      if (remaining) {
+        closeModal();
+        await switchProject(remaining);
+        await showProjectsDialog();
+      } else {
+        closeModal();
+        state.editor?.destroy(); state.editor = undefined;
+        state.scene?.dispose(); state.scene = undefined;
+        state.project = undefined; state.files = []; state.openTabs = []; state.activePath = undefined;
+        state.assetRegistry = undefined; state.selectedTreePath = undefined; state.treeNodes = []; state.treeRows = [];
+        if (activeBinaryUrl) { URL.revokeObjectURL(activeBinaryUrl); activeBinaryUrl = undefined; }
+        codeHost.replaceChildren(); codeHost.style.display = 'none';
+        el('#binary-view').classList.remove('visible');
+        editorEmpty.classList.remove('hidden');
+        el('#project-name').textContent = 'No project open';
+        el('#tree-project-name').textContent = 'NO PROJECT';
+        el('#status-project').textContent = 'No project';
+        el('#active-breadcrumb').textContent = 'No file selected';
+        renderTree(); renderTabs();
+        await setWorkspace('code');
+        await showNewProjectDialog();
+      }
+    } else {
+      await showProjectsDialog();
+    }
+  } catch (error) {
+    toast(error instanceof Error ? error.message : 'Could not delete the local project.', 'error');
+  }
+}
+
+async function showProjectSettings(): Promise<void> {
+  if (!state.project) { toast('Open a project first.', 'error'); return; }
+  const linked = await hasConnectedFolder(state.project.id);
+  modal(`<div class="modal-header"><div><div class="eyebrow">PROJECT SETTINGS</div><h2>${safeText(state.project.name)}</h2><p>Manage this project's identity and local connection.</p></div><button class="modal-close" data-modal-close>×</button></div>
+    <div class="settings-row"><span>Project name</span><strong>${safeText(state.project.name)}</strong></div>
+    <div class="settings-row"><span>Storage</span><strong>Local browser storage</strong></div>
+    <div class="settings-row"><span>Folder connection</span><strong>${linked ? 'Connected' : 'Not connected'}</strong></div>
+    <div class="project-actions-list"><button data-action="rename-project">Rename project</button><button data-action="duplicate-project">Duplicate project</button><button data-action="export-zip">Export ZIP backup</button><button data-action="storage-info">View storage usage</button><button data-action="search-project">Find and replace in project</button><button data-action="file-history">Open active file history</button><button data-action="rename-selected">Rename selected file/folder</button><button data-action="delete-project">Delete local project</button></div>
+    <div class="modal-footer"><span class="privacy-note">No cloud sync is active</span><button class="secondary-button" data-modal-close>Close</button></div>`);
+  modalRoot.querySelector('[data-modal-close]')?.addEventListener('click', closeModal);
+}
+
+async function showStorageDialog(): Promise<void> {
+  const project = state.project;
+  const stats = project ? await getProjectStorageStats(project.id) : undefined;
+  let browserUsage = 'Not reported by this browser';
+  let browserQuota = 'Unavailable';
+  let persistence = 'Not available';
+  try {
+    const estimate = await navigator.storage?.estimate();
+    if (estimate?.usage !== undefined) browserUsage = formatBytes(estimate.usage);
+    if (estimate?.quota !== undefined) browserQuota = formatBytes(estimate.quota);
+    const persisted = await navigator.storage?.persisted?.();
+    if (persisted !== undefined) persistence = persisted ? 'Persistent storage granted' : 'Standard browser storage';
+  } catch { /* Storage estimates are advisory and browser-dependent. */ }
+  modal(`<div class="modal-header"><div><div class="eyebrow">LOCAL STORAGE</div><h2>Storage overview</h2><p>All figures are estimates. Browser usage includes other sites and app data in this browser profile.</p></div><button class="modal-close" data-modal-close>×</button></div>
+    <div class="storage-summary-grid"><div class="storage-summary-card"><span>Browser usage</span><strong>${safeText(browserUsage)}</strong><small>Across this browser profile</small></div><div class="storage-summary-card"><span>Browser quota</span><strong>${safeText(browserQuota)}</strong><small>May vary by device and free space</small></div></div>
+    <div class="settings-row"><span>Storage persistence</span><strong>${safeText(persistence)}</strong></div>
+    ${stats ? `<h3 class="storage-section-title">${safeText(project!.name)}</h3><div class="storage-breakdown"><div><span>Project files</span><strong>${formatBytes(stats.localFileBytes)}</strong></div><div><span>Linked-folder file metadata</span><strong>${formatBytes(stats.linkedFileBytes)}</strong></div><div><span>File versions · ${stats.versionCount}</span><strong>${formatBytes(stats.versionBytes)}</strong></div><div><span>Recovery drafts</span><strong>${formatBytes(stats.recoveryDraftBytes)}</strong></div><div><span>Saved-edit undo/redo</span><strong>${formatBytes(stats.editHistoryBytes)}</strong></div><div class="storage-total"><span>Estimated managed project data</span><strong>${formatBytes(stats.managedBytes)}</strong></div></div><p class="storage-note">${stats.fileCount} files · ${stats.directoryCount} folders. Linked-folder file sizes are informational and are not counted as local file bytes until copied into the project.</p>` : '<p class="storage-note">Open a project to see its local storage breakdown.</p>'}
+    <div class="modal-footer"><span class="privacy-note">Storage estimates are not a backup.</span><button class="secondary-button" data-action="persist-storage">Request persistent storage</button><button class="secondary-button" data-modal-close>Close</button></div>`);
+  modalRoot.querySelector('[data-modal-close]')?.addEventListener('click', closeModal);
+  modalRoot.querySelector('[data-action="persist-storage"]')?.addEventListener('click', async () => {
+    try {
+      const granted = await navigator.storage?.persist?.();
+      toast(granted ? 'The browser granted persistent storage.' : 'Persistent storage was not granted; export backups regularly.');
+      await showStorageDialog();
+    } catch (error) { toast(error instanceof Error ? error.message : 'Could not request persistent storage.', 'error'); }
+  });
+}
+
+async function showFileHistoryDialog(): Promise<void> {
+  if (!state.project || !state.activePath) { toast('Open a text file first.', 'error'); return; }
+  const projectId = state.project.id;
+  const path = state.activePath;
+  let activeFile = await getFile(projectId, path);
+  if (activeFile?.external) activeFile = await loadProjectFile(projectId, path);
+  if (!activeFile || typeof activeFile.content !== 'string') { toast('File history is available for text files up to 1 MiB per checkpoint.', 'error'); return; }
+  const render = async () => {
+    const versions = await listFileVersions(projectId, path);
+    const rows = versions.map((version) => `<div class="history-item"><div class="history-copy"><strong>${new Date(version.createdAt).toLocaleString()}</strong><small>${version.reason === 'manual' ? 'Manual checkpoint' : 'Autosave checkpoint'} · ${formatBytes(version.size)}</small></div><button class="secondary-button" data-restore-version="${version.createdAt}">Restore</button></div>`).join('');
+    modal(`<div class="modal-header"><div><div class="eyebrow">FILE HISTORY</div><h2>${safeText(path)}</h2><p>Local checkpoints are stored in this browser. History is bounded to protect storage space.</p></div><button class="modal-close" data-modal-close>×</button></div>
+      <div class="history-actions"><button class="secondary-button" data-action="history-checkpoint">＋ Create checkpoint from current file</button></div>
+      <div class="history-list">${rows || '<div class="empty-bottom">No checkpoints yet. Create one before making a large change.</div>'}</div>
+      <div class="modal-footer"><span class="privacy-note">Up to 15 versions per file · 24 MiB per project</span><button class="secondary-button" data-modal-close>Close</button></div>`);
+    modalRoot.querySelector('[data-modal-close]')?.addEventListener('click', closeModal);
+    modalRoot.querySelector('[data-action="history-checkpoint"]')?.addEventListener('click', async () => {
+      try {
+        await flushPendingWrites(projectId);
+        let current = await getFile(projectId, path);
+        if (current?.external) current = await loadProjectFile(projectId, path);
+        if (!current || typeof current.content !== 'string') throw new Error('History is available for text files only.');
+        const created = await createFileVersion(projectId, path, current.content, { force: true, reason: 'manual' });
+        if (!created) { toast('This file is larger than the 1 MiB history limit.', 'error'); return; }
+        toast('Checkpoint created.');
+        await render();
+      } catch (error) { toast(error instanceof Error ? error.message : 'Could not create checkpoint.', 'error'); }
+    });
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-restore-version]').forEach((button) => button.addEventListener('click', async () => {
+      const createdAt = Number(button.dataset.restoreVersion);
+      const version = await getFileVersion(projectId, path, createdAt);
+      if (!version) { toast('That checkpoint is no longer available.', 'error'); return; }
+      if (!window.confirm(`Restore ${path} from ${new Date(createdAt).toLocaleString()}? The current text will be checkpointed first.`)) return;
+      try {
+        await flushPendingWrites(projectId);
+        let current = await getFile(projectId, path);
+        if (current?.external) current = await loadProjectFile(projectId, path);
+        if (current && typeof current.content === 'string') await createFileVersion(projectId, path, current.content, { force: true, reason: 'manual' });
+        await saveTextFile(projectId, path, version.content, typeof current?.content === 'string' ? current.content : undefined);
+        await deleteRecoveryDraft(projectId, path);
+        if (state.project?.id === projectId && state.activePath === path) state.editor?.replaceDocument(version.content);
+        reflectSavedText(projectId, path, version.content);
+        await refreshEditHistoryControls(projectId);
+        toast('File restored from history.');
+        await render();
+      } catch (error) { toast(error instanceof Error ? error.message : 'Could not restore this checkpoint.', 'error'); }
+    }));
+  };
+  await render();
+}
+
+async function showSearchDialog(): Promise<void> {
+  if (!state.project) { toast('Open a project first.', 'error'); return; }
+  const projectId = state.project.id;
+  modal(`<div class="modal-header"><div><div class="eyebrow">PROJECT SEARCH</div><h2>Find and replace</h2><p>Search text files in this project. Files larger than 2 MiB and binary assets are skipped.</p></div><button class="modal-close" data-modal-close>×</button></div>
+    <label class="field-label" for="search-query">Find</label><input class="text-field" id="search-query" placeholder="Text or regular expression" />
+    <label class="field-label" for="search-replacement">Replace with</label><input class="text-field" id="search-replacement" placeholder="Replacement text" />
+    <div class="search-options"><label><input type="checkbox" id="search-case" /> Match case</label><label><input type="checkbox" id="search-regex" /> Regular expression</label></div>
+    <div class="search-filter-grid"><label><span class="field-label">Include (optional)</span><input class="text-field" id="search-include" placeholder="src/**/*.ts" /></label><label><span class="field-label">Exclude (optional)</span><input class="text-field" id="search-exclude" placeholder="**/vendor/**" /></label></div>
+    <div class="search-actions"><button class="secondary-button" data-action="search-run">Find all</button><button class="primary-button" data-action="search-replace">Replace all</button></div>
+    <div class="search-summary" id="search-summary">Search results will appear here.</div><div class="search-results" id="search-results"></div>
+    <div class="modal-footer"><span class="privacy-note">Search runs locally in this browser</span><button class="secondary-button" data-modal-close>Close</button></div>`);
+  modalRoot.querySelector('[data-modal-close]')?.addEventListener('click', closeModal);
+  const options = (): { query: string; caseSensitive: boolean; useRegex: boolean; include?: string; exclude?: string } => ({
+    query: modalRoot.querySelector<HTMLInputElement>('#search-query')?.value ?? '',
+    caseSensitive: Boolean(modalRoot.querySelector<HTMLInputElement>('#search-case')?.checked),
+    useRegex: Boolean(modalRoot.querySelector<HTMLInputElement>('#search-regex')?.checked),
+    include: modalRoot.querySelector<HTMLInputElement>('#search-include')?.value.trim() || undefined,
+    exclude: modalRoot.querySelector<HTMLInputElement>('#search-exclude')?.value.trim() || undefined,
+  });
+  const showResults = (matches: SearchMatch[]) => {
+    const results = modalRoot.querySelector<HTMLElement>('#search-results');
+    const summary = modalRoot.querySelector<HTMLElement>('#search-summary');
+    if (summary) summary.textContent = `${matches.length} match${matches.length === 1 ? '' : 'es'} found`;
+    if (results) results.innerHTML = matches.slice(0, 300).map((match) => `<button class="search-result" data-search-path="${safeText(match.path)}"><span class="search-result-path">${safeText(match.path)}:${match.line}:${match.column}</span><span class="search-result-preview">${safeText(match.preview)}</span></button>`).join('') || '<div class="empty-bottom">No matches found.</div>';
+    if (matches.length > 300 && summary) summary.textContent += ' · showing first 300';
+    if (matches.length === 5000 && summary) summary.textContent += ' · result limit reached (5,000)';
+  };
+  modalRoot.querySelector('[data-action="search-run"]')?.addEventListener('click', async () => {
+    const config = options();
+    if (!config.query) { toast('Enter text to search for.', 'error'); return; }
+    const summary = modalRoot.querySelector<HTMLElement>('#search-summary');
+    if (summary) summary.textContent = 'Searching project files…';
+    try { showResults(await searchProject(projectId, config, (done, total) => { if (summary) summary.textContent = `Scanning ${done} of ${total} files…`; })); }
+    catch (error) { if (summary) summary.textContent = error instanceof Error ? error.message : 'Search failed.'; }
+  });
+  modalRoot.querySelector('[data-action="search-replace"]')?.addEventListener('click', async () => {
+    const config = options();
+    if (!config.query) { toast('Enter text to search for.', 'error'); return; }
+    const replacement = modalRoot.querySelector<HTMLInputElement>('#search-replacement')?.value ?? '';
+    if (!window.confirm('Replace every match in the selected project files? This cannot currently be undone as one operation.')) return;
+    try {
+      const result = await replaceInProject(projectId, { ...config, replacement });
+      await refreshProject();
+      await refreshEditHistoryControls(projectId);
+      if (state.activePath && result.filesChanged) await openFile(state.activePath);
+      const summary = modalRoot.querySelector<HTMLElement>('#search-summary');
+      if (summary) summary.textContent = `Replaced ${result.replacements} occurrence(s) across ${result.filesChanged} file(s).`;
+      modalRoot.querySelector<HTMLElement>('#search-results')!.replaceChildren();
+      toast(`Updated ${result.filesChanged} file(s).`);
+    } catch (error) { toast(error instanceof Error ? error.message : 'Replace failed.', 'error'); }
+  });
+  modalRoot.querySelector<HTMLElement>('#search-results')?.addEventListener('click', (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-search-path]');
+    if (!button) return;
+    const path = button.dataset.searchPath!;
+    closeModal();
+    void openFile(path);
+  });
+  modalRoot.querySelector<HTMLInputElement>('#search-query')?.focus();
+}
+
+async function renameSelectedPath(): Promise<void> {
+  if (!state.project || !state.selectedTreePath) { toast('Select a file or folder first.', 'error'); return; }
+  const current = state.selectedTreePath;
+  const suggested = current.split('/').at(-1) ?? current;
+  const name = window.prompt('New name (or project-relative path):', suggested);
+  if (!name) return;
+  const parent = current.includes('/') ? current.slice(0, current.lastIndexOf('/') + 1) : '';
+  const destination = name.includes('/') ? name : `${parent}${name}`;
+  try {
+    await flushPendingWrites(state.project.id);
+    await moveProjectPath(state.project.id, current, destination);
+    state.openTabs = state.openTabs.map((path) => path === current || path.startsWith(`${current}/`) ? `${destination}${path.slice(current.length)}` : path);
+    if (state.activePath && (state.activePath === current || state.activePath.startsWith(`${current}/`))) state.activePath = `${destination}${state.activePath.slice(current.length)}`;
+    state.selectedTreePath = destination;
+    await refreshProject();
+    if (state.activePath) await openFile(state.activePath);
+    renderTabs();
+    toast('Project item renamed. Save folder to write the change to your Chromebook folder.');
+  } catch (error) { toast(error instanceof Error ? error.message : 'Could not rename project item.', 'error'); }
+}
+
+async function renameCurrentProject(): Promise<void> {
+  if (!state.project) return;
+  const name = window.prompt('Project name:', state.project.name);
+  if (!name) return;
+  try { await renameProject(state.project.id, name); await refreshProject(); toast('Project renamed.'); }
+  catch (error) { toast(error instanceof Error ? error.message : 'Could not rename project.', 'error'); }
 }
 
 async function showInspector(selection?: { id: string; name: string; position: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number] }): Promise<void> {
@@ -468,7 +839,9 @@ async function loadSceneDocument(projectId: string): Promise<SceneDocument> {
 
 async function persistSceneDocument(projectId: string, document: SceneDocument): Promise<void> {
   const serialized = JSON.stringify(document, null, 2);
-  await saveTextFile(projectId, SCENE_FILE_PATH, serialized);
+  let previous = await getFile(projectId, SCENE_FILE_PATH);
+  if (previous?.external) previous = await loadProjectFile(projectId, SCENE_FILE_PATH);
+  await saveTextFile(projectId, SCENE_FILE_PATH, serialized, typeof previous?.content === 'string' ? previous.content : undefined);
   if (state.project?.id === projectId) {
     if (state.activePath === SCENE_FILE_PATH) state.editor?.replaceDocument(serialized);
     reflectSavedText(projectId, SCENE_FILE_PATH, serialized);
@@ -504,8 +877,16 @@ async function flushPendingWrites(projectId: string): Promise<void> {
     const timer = state.fileSaveTimers.get(key);
     if (timer) window.clearTimeout(timer);
     state.fileSaveTimers.delete(key);
-    await saveTextFile(projectId, pending.path, pending.content);
-    if (state.pendingFileWrites.get(key) === pending) state.pendingFileWrites.delete(key);
+    const draftTimer = state.draftSaveTimers.get(key);
+    if (draftTimer) window.clearTimeout(draftTimer);
+    state.draftSaveTimers.delete(key);
+    await state.recoveryWrites.get(key);
+    await persistRecoveryDraft(pending).catch(() => undefined);
+    await saveTextFile(projectId, pending.path, pending.content, pending.previousContent);
+    if (state.pendingFileWrites.get(key) === pending) {
+      state.pendingFileWrites.delete(key);
+      await deleteRecoveryDraft(projectId, pending.path);
+    }
     if (pending.path === SCENE_FILE_PATH && state.project?.id === projectId && state.scene) {
       try {
         const document = JSON.parse(pending.content) as SceneDocument;
@@ -513,6 +894,7 @@ async function flushPendingWrites(projectId: string): Promise<void> {
       } catch { log('Scene JSON has a parse error; the last valid 3D scene remains active.', 'error'); }
     }
     reflectSavedText(projectId, pending.path, pending.content);
+    void refreshEditHistoryControls(projectId);
     changed = true;
   }
   const pendingScene = state.pendingSceneWrites.get(projectId);
@@ -660,15 +1042,66 @@ async function handleExport(): Promise<void> {
   }
 }
 
+async function showFolderConflictDialog(projectId: string, paths: string[]): Promise<void> {
+  const remaining = [...paths];
+  const render = async () => {
+    const files = await getFiles(projectId, { hydrate: false });
+    const linked = await getFolderHandle(projectId);
+    const deleted = new Set((linked?.deletedFileBaselines ?? []).map((item) => item.path));
+    const rows = remaining.map((path) => {
+      const file = files.find((item) => item.path === path);
+      const hasLocalCopy = Boolean(file && !file.external);
+      const isQueuedDeletion = deleted.has(path) && !file;
+      if (isQueuedDeletion) {
+        const actions = `<div class="conflict-actions"><button class="secondary-button" data-conflict-path="${safeText(path)}" data-conflict-choice="keep-folder">Keep folder copy</button><button class="secondary-button" data-conflict-path="${safeText(path)}" data-conflict-choice="delete-folder">Delete changed copy</button></div>`;
+        return `<div class="conflict-item"><div class="history-copy"><strong>${safeText(path)}</strong><small>This file was deleted in Editor but changed in the connected folder. Keep the updated folder copy, or explicitly confirm its deletion.</small></div>${actions}</div>`;
+      }
+      const actions = `<div class="conflict-actions"><button class="secondary-button" data-conflict-path="${safeText(path)}" data-conflict-choice="use-folder">Use folder copy</button>${hasLocalCopy ? `<button class="secondary-button" data-conflict-path="${safeText(path)}" data-conflict-choice="keep-editor">Keep Editor copy</button>` : ''}</div>`;
+      return `<div class="conflict-item"><div class="history-copy"><strong>${safeText(path)}</strong><small>${hasLocalCopy ? 'Editor has a local copy that can be kept or replaced.' : 'Only the connected-folder copy is currently available in Editor.'}</small></div>${actions}</div>`;
+    }).join('');
+    modal(`<div class="modal-header"><div><div class="eyebrow">FOLDER SYNC CONFLICTS</div><h2>Save paused safely</h2><p>Editor checked the whole save before writing. No connected-folder files were changed. Choose how to resolve each conflict.</p></div><button class="modal-close" data-modal-close>×</button></div>
+      <div class="conflict-list">${rows}</div>
+      <div class="modal-footer"><span class="privacy-note">After resolving, choose Save folder again.</span><button class="secondary-button" data-modal-close>Close</button></div>`);
+    modalRoot.querySelector('[data-modal-close]')?.addEventListener('click', closeModal);
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-conflict-path]').forEach((button) => button.addEventListener('click', async () => {
+      const path = button.dataset.conflictPath!;
+      const choice = button.dataset.conflictChoice as 'keep-editor' | 'use-folder' | 'keep-folder' | 'delete-folder';
+      const labels = { 'keep-editor': 'Keep the Editor copy and allow it to replace the connected-folder copy on the next save', 'use-folder': 'Use the connected-folder copy and replace the local Editor copy', 'keep-folder': 'Keep the changed folder file and cancel its queued deletion', 'delete-folder': 'Permanently delete the changed folder file' };
+      if (!window.confirm(`${labels[choice]} for “${path}”?`)) return;
+      try {
+        await resolveFolderConflict(projectId, path, choice);
+        const index = remaining.indexOf(path);
+        if (index >= 0) remaining.splice(index, 1);
+        await refreshProject();
+        if (state.project?.id === projectId && state.activePath === path && files.some((item) => item.path === path)) await openFile(path);
+        toast(`Resolved folder conflict: ${path}`);
+        if (!remaining.length) {
+          closeModal();
+          toast('All conflicts resolved. Choose Save folder to apply the selected copies.');
+        } else await render();
+      } catch (error) {
+        toast(error instanceof Error ? error.message : 'Could not resolve this conflict.', 'error');
+      }
+    }));
+  };
+  await render();
+}
+
 async function handleSaveFolder(): Promise<void> {
   if (!state.project) return;
   const projectId = state.project.id;
   try {
     await flushPendingWrites(projectId);
-    await saveProjectToFolder(projectId);
-    toast('Project files written to the connected Chromebook folder.');
-    setStatus('Saved to Chromebook folder');
+    const warnings = await saveProjectToFolder(projectId);
+    toast(warnings.length
+      ? `Saved changes. ${warnings.join('; ')}.`
+      : 'Project files written to the connected Chromebook folder.');
+    setStatus(warnings.length ? 'Saved with folder items preserved' : 'Saved to Chromebook folder');
   } catch (error) {
+    if (error instanceof FolderSyncConflictError) {
+      await showFolderConflictDialog(projectId, error.paths);
+      return;
+    }
     toast(error instanceof Error ? error.message : 'Could not save to folder.', 'error');
   }
 }
@@ -690,27 +1123,41 @@ async function createNewFolder(): Promise<void> {
 }
 
 async function removeSelectedFile(): Promise<void> {
-  if (!state.project || !state.selectedTreePath) { toast('Select a file first.', 'error'); return; }
-  const file = state.files.find((item) => item.path === state.selectedTreePath);
-  if (!file || file.kind !== 'file') { toast('Folder deletion is not available in this foundation build.', 'error'); return; }
-  if (!window.confirm(`Delete ${file.path} from this local project?`)) return;
-  const pendingKey = `${state.project.id}\u0000${file.path}`;
-  const pendingTimer = state.fileSaveTimers.get(pendingKey);
-  if (pendingTimer) window.clearTimeout(pendingTimer);
-  state.fileSaveTimers.delete(pendingKey);
-  state.pendingFileWrites.delete(pendingKey);
-  await deleteProjectFile(state.project.id, file.path);
-  state.openTabs = state.openTabs.filter((path) => path !== file.path);
-  if (state.activePath === file.path) {
+  if (!state.project || !state.selectedTreePath) { toast('Select a file or folder first.', 'error'); return; }
+  const path = state.selectedTreePath;
+  const explicitTarget = state.files.find((item) => item.path === path);
+  const isImplicitDirectory = !explicitTarget && state.files.some((item) => item.path.startsWith(`${path}/`));
+  const target = explicitTarget ?? (isImplicitDirectory ? { kind: 'directory' as const } : undefined);
+  if (!target) { toast('Selected project item no longer exists.', 'error'); return; }
+  const affectedPaths = state.files.filter((item) => item.path === path || (target.kind === 'directory' && item.path.startsWith(`${path}/`))).map((item) => item.path);
+  if (!window.confirm(`Delete ${target.kind === 'directory' ? 'folder and its contents' : 'file'} “${path}” from this local project?`)) return;
+  await flushPendingWrites(state.project.id);
+  for (const affected of affectedPaths) {
+    const pendingKey = `${state.project.id}\u0000${affected}`;
+    const pendingTimer = state.fileSaveTimers.get(pendingKey);
+    if (pendingTimer) window.clearTimeout(pendingTimer);
+    state.fileSaveTimers.delete(pendingKey);
+    const draftTimer = state.draftSaveTimers.get(pendingKey);
+    if (draftTimer) window.clearTimeout(draftTimer);
+    state.draftSaveTimers.delete(pendingKey);
+    state.pendingFileWrites.delete(pendingKey);
+  }
+  await deleteProjectPath(state.project.id, path);
+  state.openTabs = state.openTabs.filter((tab) => !affectedPaths.includes(tab));
+  if (state.activePath && affectedPaths.includes(state.activePath)) {
     if (activeBinaryUrl) { URL.revokeObjectURL(activeBinaryUrl); activeBinaryUrl = undefined; }
     state.activePath = undefined;
     state.editor?.destroy();
     state.editor = undefined;
     editorEmpty.classList.remove('hidden');
+    codeHost.style.display = 'none';
+    el('#binary-view').classList.remove('visible');
   }
+  state.selectedTreePath = undefined;
   await refreshProject();
+  await refreshEditHistoryControls(state.project.id);
   renderTabs();
-  toast('File deleted from the local project.');
+  toast(`${target.kind === 'directory' ? 'Folder' : 'File'} deleted from the local project. Save folder to apply it to your Chromebook folder.`);
 }
 
 function bindEvents(): void {
@@ -720,12 +1167,23 @@ function bindEvents(): void {
     treeScrollFrame = requestAnimationFrame(() => renderTree());
   }, { passive: true });
   document.querySelectorAll<HTMLButtonElement>('[data-workspace]').forEach((button) => button.addEventListener('click', () => { void setWorkspace(button.dataset.workspace as WorkspaceId); }));
+  document.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'f') {
+      event.preventDefault();
+      void showSearchDialog();
+    }
+    if ((event.ctrlKey || event.metaKey) && event.altKey && event.key.toLowerCase() === 'h') { event.preventDefault(); void showFileHistoryDialog(); }
+    if ((event.ctrlKey || event.metaKey) && event.altKey && event.key.toLowerCase() === 'z') {
+      event.preventDefault();
+      void performSavedTextEdit(event.shiftKey ? 'redo' : 'undo');
+    }
+  });
   document.addEventListener('click', (event) => {
     const target = event.target as HTMLElement;
     const actionButton = target.closest<HTMLElement>('[data-action]');
     if (actionButton) {
       const action = actionButton.dataset.action;
-      if (actionButton.closest('.modal-card')) closeModal();
+      if (actionButton.closest('.modal-card') && action !== 'search-run' && action !== 'search-replace' && action !== 'history-checkpoint' && action !== 'persist-storage') closeModal();
       if (action === 'new-project') void showNewProjectDialog();
       else if (action === 'open-folder') void handleFolderOpen();
       else if (action === 'import-zip') el<HTMLInputElement>('#zip-input').click();
@@ -734,11 +1192,19 @@ function bindEvents(): void {
       else if (action === 'export-zip') void handleExport();
       else if (action === 'new-file') void createNewFile();
       else if (action === 'new-folder') void createNewFolder();
+      else if (action === 'search-project') void showSearchDialog();
+      else if (action === 'file-history') void showFileHistoryDialog();
+      else if (action === 'undo-saved-edit') void performSavedTextEdit('undo');
+      else if (action === 'redo-saved-edit') void performSavedTextEdit('redo');
+      else if (action === 'rename-selected') void renameSelectedPath();
+      else if (action === 'rename-project') void renameCurrentProject();
       else if (action === 'refresh-tree') void refreshProject();
       else if (action === 'toggle-bottom') { state.bottomVisible = !state.bottomVisible; applyLayoutSizes(); persistLayoutSizes(); }
-      else if (action === 'storage-info') toast('Local project files are stored in this browser using IndexedDB. Folder access is granted explicitly by you.');
+      else if (action === 'storage-info') void showStorageDialog();
+      else if (action === 'duplicate-project' && state.project) void duplicateProjectFromList(state.project);
+      else if (action === 'delete-project' && state.project) void deleteProjectFromList(state.project);
       else if (action === 'assets-info') toast('The shared asset browser is part of the next foundation increment. Assets already live in the common project file system.');
-      else if (action === 'settings') toast('Settings and saved workspace layouts are planned for the foundation milestone.');
+      else if (action === 'settings') void showProjectSettings();
       else if (action === 'save-folder') void handleSaveFolder();
       else if (action === 'delete-file') void removeSelectedFile();
     }
@@ -790,7 +1256,7 @@ function bindEvents(): void {
   el('#project-switcher').addEventListener('contextmenu', (event) => {
     event.preventDefault();
     if (!state.project) return;
-    modal(`<div class="modal-header"><div><div class="eyebrow">PROJECT ACTIONS</div><h2>${safeText(state.project.name)}</h2><p>Manage this project's local files.</p></div><button class="modal-close" data-modal-close>×</button></div><div class="project-actions-list"><button data-action="save-folder">↧ Save changes to connected folder</button><button data-action="export-file">⇩ Export selected file</button><button data-action="export-zip">⇩ Export ZIP backup</button><button data-action="delete-file">− Delete selected file</button></div><div class="modal-footer"><span class="privacy-note">No remote sync is active</span><button class="secondary-button" data-modal-close>Close</button></div>`);
+    modal(`<div class="modal-header"><div><div class="eyebrow">PROJECT ACTIONS</div><h2>${safeText(state.project.name)}</h2><p>Manage this project's local files.</p></div><button class="modal-close" data-modal-close>×</button></div><div class="project-actions-list"><button data-action="save-folder">↧ Save changes to connected folder</button><button data-action="export-file">⇩ Export selected file</button><button data-action="export-zip">⇩ Export ZIP backup</button><button data-action="rename-selected">✎ Rename selected file/folder</button><button data-action="rename-project">✎ Rename project</button><button data-action="duplicate-project">⧉ Duplicate project</button><button data-action="storage-info">◉ Storage usage</button><button data-action="delete-project">× Delete local project</button><button data-action="search-project">⌕ Find and replace</button><button data-action="file-history">◷ File history</button><button data-action="delete-file">− Delete selected file/folder</button></div><div class="modal-footer"><span class="privacy-note">No remote sync is active</span><button class="secondary-button" data-modal-close>Close</button></div>`);
     modalRoot.querySelector('[data-modal-close]')?.addEventListener('click', closeModal);
   });
 }
