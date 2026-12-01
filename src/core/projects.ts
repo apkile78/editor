@@ -2,6 +2,7 @@ import { readZipInWorker, writeZipInWorker } from './archive';
 import type { EditorDirectoryHandle, ProjectFileHandleRecord, ProjectFileRecord, ProjectOperationEntry, ProjectRecord, WindowWithFileSystemPicker } from './types';
 import { createFileVersion, deleteFile, deleteFiles, deleteProject as deleteStoredProject, getFile, getFiles, getFolderHandle, getProject, getProjectOperationHistory, putFile, putFiles, recordProjectOperation, removeFolderHandle, replaceProjectFileSnapshot, saveFolderHandle, saveProject, saveProjectOperationHistory, moveFileRecords, recordTextEdit } from './storage';
 import { isIgnoredPath, parseIgnoreFile } from './ignore';
+import { createProjectArchiveManifest, validateProjectArchiveEntries } from './project-interchange';
 
 const TEXT_EXTENSIONS = new Set([
   'txt', 'md', 'markdown', 'html', 'htm', 'css', 'scss', 'sass', 'less', 'js', 'mjs', 'cjs', 'jsx',
@@ -250,25 +251,31 @@ export async function importFilesIntoProject(projectId: string, sourceFiles: Fil
 }
 
 export async function importZip(file: File): Promise<ProjectRecord> {
-  const entries = await readZipInWorker(file);
-  const baseName = file.name.replace(/\.zip$/i, '') || 'Imported project';
+  const validated = await validateProjectArchiveEntries(await readZipInWorker(file));
+  const entries = validated.entries;
+  const baseName = validated.projectName || file.name.replace(/\.zip$/i, '') || 'Imported project';
   const project = makeProjectRecord(baseName);
   await saveProject(project);
   const records: ProjectFileRecord[] = [];
-  for (const entry of entries) {
-    const path = normalizePath(entry.path);
-    if (!path) continue;
-    if (entry.directory) {
-      records.push(makeRecord(project.id, path, 'directory', ''));
-      continue;
+  try {
+    for (const entry of entries) {
+      const path = normalizePath(entry.path);
+      if (!path) continue;
+      if (entry.directory) {
+        records.push(makeRecord(project.id, path, 'directory', ''));
+        continue;
+      }
+      const blob = entry.content ?? new Blob();
+      const mimeType = mimeFor(path, blob.type);
+      const text = TEXT_EXTENSIONS.has(extensionOf(path)) && blob.size < 20 * 1024 * 1024;
+      records.push(makeRecord(project.id, path, 'file', text ? await blob.text() : blob, mimeType));
     }
-    const blob = entry.content ?? new Blob();
-    const mimeType = mimeFor(path, blob.type);
-    const text = TEXT_EXTENSIONS.has(extensionOf(path)) && blob.size < 20 * 1024 * 1024;
-    records.push(makeRecord(project.id, path, 'file', text ? await blob.text() : blob, mimeType));
+    await putFiles(records);
+    return project;
+  } catch (error) {
+    await deleteStoredProject(project.id).catch(() => undefined);
+    throw error;
   }
-  await putFiles(records);
-  return project;
 }
 
 export async function loadProjectFile(projectId: string, path: string): Promise<ProjectFileRecord> {
@@ -308,11 +315,18 @@ export async function exportProjectZip(projectId: string): Promise<Blob> {
       archiveFiles.push({ path: file.path, kind: 'directory', content: '' });
       continue;
     }
+    if (file.path === '.editor/project-manifest.json') continue;
     const loaded = file.external
       ? await loadProjectFile(projectId, file.path)
       : await getFile(projectId, file.path);
     if (loaded) archiveFiles.push({ path: file.path, kind: 'file', content: loaded.content });
   }
+  const manifest = await createProjectArchiveManifest(project.name, archiveFiles.map(file => ({
+    ...file,
+    mimeType: files.find(item => item.path === file.path)?.mimeType,
+  })));
+  if (!archiveFiles.some(file => file.path === '.editor')) archiveFiles.push({ path: '.editor', kind: 'directory', content: '' });
+  archiveFiles.push({ path: '.editor/project-manifest.json', kind: 'file', content: JSON.stringify(manifest, null, 2) });
   return writeZipInWorker(archiveFiles);
 }
 
