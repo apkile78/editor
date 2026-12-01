@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.18.0 — Materials and Node Editor
+
+- Added a versioned material graph model with PBR Surface and Material Output nodes and an explicit surface connection.
+- Added graph validation and PBR graph evaluation for Base Color, Roughness, and Metalness.
+- Added live material controls and a compact node-graph view to the 3D inspector.
+- Applied and persisted material graph values through Three.js MeshStandardMaterial while preserving legacy scenes without graph data.
+- Invalid stored graphs fall back to the legacy material instead of preventing scene loading.
+- Updated app/package version, documentation, roadmap, and service-worker cache key.
+
 ## 0.17.0 — Mesh Modeling Foundations
 
 - Added an editable polygon mesh data model with vertex and face topology, finite-coordinate and face-index validation.
