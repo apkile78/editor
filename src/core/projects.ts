@@ -1,6 +1,6 @@
 import { readZipInWorker, writeZipInWorker } from './archive';
-import type { EditorDirectoryHandle, ProjectFileHandleRecord, ProjectFileRecord, ProjectRecord, WindowWithFileSystemPicker } from './types';
-import { createFileVersion, deleteFile, deleteFiles, deleteProject as deleteStoredProject, getFile, getFiles, getFolderHandle, getProject, putFile, putFiles, removeFolderHandle, saveFolderHandle, saveProject, moveFileRecords, recordTextEdit } from './storage';
+import type { EditorDirectoryHandle, ProjectFileHandleRecord, ProjectFileRecord, ProjectOperationEntry, ProjectRecord, WindowWithFileSystemPicker } from './types';
+import { createFileVersion, deleteFile, deleteFiles, deleteProject as deleteStoredProject, getFile, getFiles, getFolderHandle, getProject, getProjectOperationHistory, putFile, putFiles, recordProjectOperation, removeFolderHandle, replaceProjectFileSnapshot, saveFolderHandle, saveProject, saveProjectOperationHistory, moveFileRecords, recordTextEdit } from './storage';
 import { isIgnoredPath, parseIgnoreFile } from './ignore';
 
 const TEXT_EXTENSIONS = new Set([
@@ -17,7 +17,8 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   html: 'text/html', htm: 'text/html', css: 'text/css', js: 'text/javascript', mjs: 'text/javascript',
   ts: 'text/typescript', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg',
   jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', glb: 'model/gltf-binary', gltf: 'model/gltf+json', obj: 'text/plain', mtl: 'text/plain',
-  wasm: 'application/wasm', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', pdf: 'application/pdf',
+  wasm: 'application/wasm', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', mp4: 'video/mp4', webm: 'video/webm',
+  avif: 'image/avif', ico: 'image/x-icon', bmp: 'image/bmp', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', eot: 'application/vnd.ms-fontobject', pdf: 'application/pdf',
 };
 
 function extensionOf(path: string): string {
@@ -91,11 +92,37 @@ export async function createGameProject(name: string): Promise<ProjectRecord> {
   const project = makeProjectRecord(name);
   await saveProject(project);
   const starterScene = JSON.stringify({ version: 1, objects: [] }, null, 2);
+  const gameScene = JSON.stringify({
+    version: 1, width: 960, height: 540, background: '#151d2e', fps: 24, duration: 120,
+    objects: [
+      { id: 'starter-ground', name: 'Tile Ground', type: 'tilemap', x: 64, y: 420, width: 832, height: 64, rotation: 0, opacity: 1, color: '#668b55', visible: true, locked: false, bodyType: 'static', solid: true, tileSize: 32, tileColumns: 26, tileRows: 2, tiles: Array(52).fill(0), tilePalette: ['#668b55', '#a7c77b', '#6d758a', '#b98156'] },
+      { id: 'starter-player', name: 'Player', type: 'rectangle', x: 190, y: 302, width: 66, height: 100, rotation: 0, opacity: 1, color: '#78a8ee', visible: true, locked: false, bodyType: 'dynamic', solid: true, controls: true, gravityScale: 1, moveSpeed: 260, jumpSpeed: 560, scriptPath: 'scripts/player.js' },
+      { id: 'starter-title', name: 'Scene Title', type: 'text', x: 285, y: 95, width: 390, height: 58, rotation: 0, opacity: 1, color: '#e8f0ff', text: 'Your game starts here', fontSize: 34, visible: true, locked: false },
+    ],
+    keyframes: [
+      { id: 'starter-title-a', objectId: 'starter-title', frame: 1, x: 285, y: 95, rotation: 0, opacity: 1 },
+      { id: 'starter-title-b', objectId: 'starter-title', frame: 60, x: 285, y: 84, rotation: 0, opacity: 0.72 },
+      { id: 'starter-title-c', objectId: 'starter-title', frame: 120, x: 285, y: 95, rotation: 0, opacity: 1 },
+    ],
+  }, null, 2);
   await putFiles([
     makeRecord(project.id, 'README.md', 'file', `# ${project.name}\n\nA browser game project created with Editor.\n`, 'text/markdown'),
     makeRecord(project.id, 'index.html', 'file', '<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>Game preview</title>\n</head>\n<body>\n  <canvas id="game" width="960" height="540"></canvas>\n  <script type="module" src="src/main.js"></script>\n</body>\n</html>\n', 'text/html'),
     makeRecord(project.id, 'src/main.js', 'file', "const canvas = document.querySelector('#game');\nconst context = canvas?.getContext('2d');\nif (context && canvas) {\n  context.fillStyle = '#151d2e';\n  context.fillRect(0, 0, canvas.width, canvas.height);\n  context.fillStyle = '#e7efff';\n  context.font = '28px system-ui';\n  context.fillText('Your game starts here', 32, 56);\n}\n", 'text/javascript'),
     makeRecord(project.id, 'scenes/main.scene.json', 'file', starterScene, 'application/json'),
+    makeRecord(project.id, 'scenes/game.scene.json', 'file', gameScene, 'application/json'),
+    makeRecord(project.id, 'scripts/player.js', 'file', `// Runs in Editor's isolated game sandbox.
+// Available hooks: onStart(game, entity), onUpdate(game, entity, dt),
+// onKeyDown(game, entity, key), and onKeyUp(game, entity, key).
+function onStart(game, entity) {
+  game.log('Ready! Move with A/D or the arrow keys. Jump with Space.');
+}
+
+function onKeyDown(game, entity, key) {
+  if (key.toLowerCase() === 'q') entity.color = '#a78bfa';
+  if (key.toLowerCase() === 'e') entity.color = '#78a8ee';
+}
+`, 'text/javascript'),
     makeRecord(project.id, 'assets/.keep', 'file', '', 'text/plain'),
   ]);
   return project;
@@ -156,6 +183,8 @@ export async function duplicateProject(projectId: string, requestedName?: string
 export async function createFile(projectId: string, path: string, content = ''): Promise<ProjectFileRecord> {
   const normalized = normalizePath(path);
   if (!normalized) throw new Error('File name cannot be empty.');
+  const existingPaths = await getFiles(projectId, { hydrate: false });
+  if (existingPaths.some((file) => file.path === normalized || file.path.startsWith(`${normalized}/`))) throw new Error(`A project item already exists at “${normalized}”.`);
   const file = makeRecord(projectId, normalized, 'file', content, mimeFor(normalized));
   await putFile(file);
   await touchProject(projectId);
@@ -165,6 +194,7 @@ export async function createFile(projectId: string, path: string, content = ''):
 export async function createDirectory(projectId: string, path: string): Promise<ProjectFileRecord> {
   const normalized = normalizePath(path);
   if (!normalized) throw new Error('Folder name cannot be empty.');
+  if ((await getFiles(projectId, { hydrate: false })).some((file) => file.path === normalized || file.path.startsWith(`${normalized}/`))) throw new Error(`A project item already exists at “${normalized}”.`);
   const folder = makeRecord(projectId, normalized, 'directory', '');
   await putFile(folder);
   await touchProject(projectId);
@@ -633,6 +663,48 @@ export async function moveProjectPath(projectId: string, sourcePath: string, des
   }
   await moveFileRecords(projectId, pathMap);
   await touchProject(projectId);
+}
+
+/** Capture one operation's before/after file records for bounded local-only undo/redo. */
+export async function recordFileOperation(
+  projectId: string,
+  label: string,
+  before: ProjectFileRecord[],
+  after: ProjectFileRecord[],
+  options: { pathMap?: Record<string, string> } = {},
+): Promise<boolean> {
+  const paths = [...new Set([...before, ...after].map((file) => file.path))];
+  if (!paths.length) return false;
+  const entry: ProjectOperationEntry = {
+    id: crypto.randomUUID(), label, createdAt: Date.now(), kind: options.pathMap ? 'move' : 'snapshot',
+    paths, before, after, pathMap: options.pathMap,
+  };
+  return recordProjectOperation(projectId, entry);
+}
+
+/** Apply the newest structural file operation. Caller must ensure no folder handle is connected. */
+export async function applyFileOperation(projectId: string, direction: 'undo' | 'redo'): Promise<ProjectOperationEntry | undefined> {
+  const history = await getProjectOperationHistory(projectId);
+  const source = direction === 'undo' ? history.undo : history.redo;
+  const entry = source.at(-1);
+  if (!entry) return undefined;
+  const expected = direction === 'undo' ? entry.after : entry.before;
+  const replacement = direction === 'undo' ? entry.before : entry.after;
+  let pathMap: Record<string, string> | undefined;
+  if (entry.pathMap) {
+    pathMap = {};
+    for (const [from, to] of Object.entries(entry.pathMap)) pathMap[direction === 'undo' ? to : from] = direction === 'undo' ? from : to;
+  }
+  await replaceProjectFileSnapshot(projectId, entry.paths, expected, replacement, pathMap);
+  const latest = await getProjectOperationHistory(projectId);
+  const latestSource = direction === 'undo' ? latest.undo : latest.redo;
+  if (latestSource.at(-1)?.id !== entry.id) throw new Error('File-operation history changed while the action was being applied.');
+  const remaining = latestSource.slice(0, -1);
+  const moved = direction === 'undo'
+    ? { ...latest, undo: remaining, redo: [...latest.redo, entry] }
+    : { ...latest, redo: remaining, undo: [...latest.undo, entry] };
+  await saveProjectOperationHistory(moved);
+  return entry;
 }
 
 /** Delete a file or an entire folder tree from the local project. */

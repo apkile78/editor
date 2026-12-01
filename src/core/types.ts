@@ -1,4 +1,4 @@
-export type WorkspaceId = 'code' | 'visual' | 'game' | 'model3d';
+export type WorkspaceId = 'code' | 'assets' | 'visual' | 'game' | 'model3d';
 
 export interface ProjectRecord {
   id: string;
@@ -47,6 +47,26 @@ export interface ProjectTextEditHistory {
   projectId: string;
   undo: TextEditHistoryEntry[];
   redo: TextEditHistoryEntry[];
+}
+
+
+export interface ProjectOperationEntry {
+  id: string;
+  label: string;
+  createdAt: number;
+  kind: 'snapshot' | 'move';
+  paths: string[];
+  before: ProjectFileRecord[];
+  after: ProjectFileRecord[];
+  sourceRoot?: string;
+  destinationRoot?: string;
+  pathMap?: Record<string, string>;
+}
+
+export interface ProjectOperationHistory {
+  projectId: string;
+  undo: ProjectOperationEntry[];
+  redo: ProjectOperationEntry[];
 }
 
 export interface RecoveryDraftRecord {
@@ -117,3 +137,72 @@ export type WindowWithFileSystemPicker = {
 };
 
 export const SCENE_FILE_PATH = 'scenes/main.scene.json';
+
+export type GameObjectKind = 'rectangle' | 'ellipse' | 'text' | 'sprite' | 'tilemap';
+
+export interface GameObjectRecord {
+  id: string;
+  name: string;
+  type: GameObjectKind;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  opacity: number;
+  color: string;
+  text?: string;
+  fontSize?: number;
+  assetPath?: string;
+  /** Sprite-sheet animation metadata. A frameCount above one enables playback. */
+  frameWidth?: number;
+  frameHeight?: number;
+  frameCount?: number;
+  frameRate?: number;
+  /** Tilemap cells: -1 is empty; non-negative values index into tilePalette. */
+  tileSize?: number;
+  tileColumns?: number;
+  tileRows?: number;
+  tiles?: number[];
+  tilePalette?: string[];
+  /** Configurable collision primitive and local offsets, used by the game runtime. */
+  collisionShape?: 'box' | 'circle';
+  collisionWidth?: number;
+  collisionHeight?: number;
+  collisionOffsetX?: number;
+  collisionOffsetY?: number;
+  /** Physics participation used by the isolated 2D game runtime. */
+  bodyType?: 'none' | 'static' | 'dynamic';
+  solid?: boolean;
+  controls?: boolean;
+  gravityScale?: number;
+  moveSpeed?: number;
+  jumpSpeed?: number;
+  /** Project-relative JavaScript file executed for this object in the sandboxed runtime. */
+  scriptPath?: string;
+  visible: boolean;
+  locked: boolean;
+}
+
+export interface GameKeyframeRecord {
+  id: string;
+  objectId: string;
+  frame: number;
+  x: number;
+  y: number;
+  rotation: number;
+  opacity: number;
+}
+
+export interface GameSceneDocument {
+  version: 1;
+  width: number;
+  height: number;
+  background: string;
+  fps: number;
+  duration: number;
+  objects: GameObjectRecord[];
+  keyframes: GameKeyframeRecord[];
+}
+
+export const GAME_SCENE_FILE_PATH = 'scenes/game.scene.json';

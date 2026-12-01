@@ -21,9 +21,9 @@ const EXTENSION_CATEGORY: Record<string, AssetCategory> = {
   mp3: 'audio', wav: 'audio', ogg: 'audio', m4a: 'audio', flac: 'audio',
   mp4: 'video', webm: 'video', mov: 'video',
   glsl: 'shader', vert: 'shader', frag: 'shader', wgsl: 'shader', shader: 'shader',
-  ttf: 'font', otf: 'font', woff: 'font', woff2: 'font',
+  ttf: 'font', otf: 'font', woff: 'font', woff2: 'font', eot: 'font',
   js: 'script', mjs: 'script', ts: 'script', jsx: 'script', tsx: 'script', py: 'script', rs: 'script',
-  md: 'document', pdf: 'document', txt: 'document', csv: 'document', json: 'document', xml: 'document', yaml: 'document', yml: 'document', toml: 'document', ini: 'document', scene: 'document', tscn: 'document', tres: 'document', html: 'document', htm: 'document', css: 'document', scss: 'document',
+  md: 'document', pdf: 'document', txt: 'document', csv: 'document', json: 'document', xml: 'document', yaml: 'document', yml: 'document', toml: 'document', ini: 'document', scene: 'document', tscn: 'document', tres: 'document', html: 'document', htm: 'document', css: 'document', scss: 'document', bmp: 'image', ico: 'image', wasm: 'other',
 };
 
 function categoryFor(file: ProjectFileRecord): AssetCategory {
@@ -44,7 +44,7 @@ export class AssetRegistry {
   async refresh(sourceFiles?: ProjectFileRecord[]): Promise<AssetDescriptor[]> {
     const files = sourceFiles ?? await getFiles(this.projectId, { hydrate: false });
     this.assets = files
-      .filter((file) => file.kind === 'file' && !file.path.endsWith('/.keep') && categoryFor(file) !== 'document' && categoryFor(file) !== 'script')
+      .filter((file) => file.kind === 'file' && !file.path.endsWith('/.keep'))
       .map((file) => this.describe(file));
     this.byPath = new Map(this.assets.map((asset) => [asset.path, asset]));
     return this.list();

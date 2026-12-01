@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import type { SceneDocument, SceneObjectRecord } from '../core/types';
 
-interface SelectionInfo {
+export interface SelectionInfo {
   id: string;
   name: string;
   position: [number, number, number];
@@ -29,6 +29,7 @@ export class ThreeWorkshop {
     private readonly host: HTMLElement,
     private readonly onChange: (document: SceneDocument) => void,
     private readonly onSelection: (selection?: SelectionInfo) => void,
+    private readonly onContextMenu: (selection: SelectionInfo | undefined, point: { x: number; y: number }) => void,
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -57,11 +58,12 @@ export class ThreeWorkshop {
     this.scene.add(axes);
 
     this.transform = new TransformControls(this.camera, this.renderer.domElement);
-    this.transform.addEventListener('dragging-changed', (event) => { this.orbit.enabled = !(event as { value: boolean }).value; });
+    this.transform.addEventListener('dragging-changed', (event: { value: boolean }) => { this.orbit.enabled = !event.value; });
     this.transform.addEventListener('objectChange', () => this.emitChange());
     this.scene.add(this.transform.getHelper());
 
     this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown);
+    this.renderer.domElement.addEventListener('contextmenu', this.handleContextMenu);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(this.host);
     this.resize();
@@ -69,7 +71,7 @@ export class ThreeWorkshop {
   }
 
   private handlePointerDown = (event: PointerEvent): void => {
-    if (this.transform.axis) return;
+    if (event.button !== 0 || this.transform.axis) return;
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
@@ -77,6 +79,30 @@ export class ThreeWorkshop {
     const hits = this.raycaster.intersectObjects([...this.objects.values()], false);
     this.select(hits[0]?.object instanceof THREE.Mesh ? hits[0].object : undefined);
   };
+
+  private handleContextMenu = (event: MouseEvent): void => {
+    event.preventDefault();
+    if (!this.transform.axis) {
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+      this.raycaster.setFromCamera(this.pointer, this.camera);
+      const hits = this.raycaster.intersectObjects([...this.objects.values()], false);
+      if (hits[0]?.object instanceof THREE.Mesh) this.select(hits[0].object);
+      else this.select(undefined);
+    }
+    this.onContextMenu(this.selectionInfo(), { x: event.clientX, y: event.clientY });
+  };
+
+  private selectionInfo(): SelectionInfo | undefined {
+    if (!this.selected) return undefined;
+    return {
+      id: String(this.selected.userData.editorId), name: this.selected.name,
+      position: [this.selected.position.x, this.selected.position.y, this.selected.position.z],
+      rotation: [this.selected.rotation.x, this.selected.rotation.y, this.selected.rotation.z],
+      scale: [this.selected.scale.x, this.selected.scale.y, this.selected.scale.z],
+    };
+  }
 
   private animate = (): void => {
     if (!this.running) return;
@@ -130,12 +156,7 @@ export class ThreeWorkshop {
     this.selected = mesh;
     if (mesh) {
       this.transform.attach(mesh);
-      this.onSelection({
-        id: String(mesh.userData.editorId), name: mesh.name,
-        position: [mesh.position.x, mesh.position.y, mesh.position.z],
-        rotation: [mesh.rotation.x, mesh.rotation.y, mesh.rotation.z],
-        scale: [mesh.scale.x, mesh.scale.y, mesh.scale.z],
-      });
+      this.onSelection(this.selectionInfo());
     } else {
       this.transform.detach();
       this.onSelection(undefined);
@@ -144,6 +165,44 @@ export class ThreeWorkshop {
 
   setMode(mode: 'translate' | 'rotate' | 'scale'): void {
     this.transform.setMode(mode);
+  }
+
+  renameSelected(name: string): void {
+    const clean = name.trim();
+    if (!this.selected || !clean) return;
+    this.selected.name = clean.slice(0, 80);
+    this.onSelection(this.selectionInfo());
+    this.emitChange();
+  }
+
+  duplicateSelected(): void {
+    if (!this.selected) return;
+    const copy = this.selected.clone();
+    copy.geometry = this.selected.geometry.clone();
+    if (Array.isArray(this.selected.material)) copy.material = this.selected.material.map((material: THREE.Material) => material.clone());
+    else copy.material = this.selected.material.clone();
+    const id = crypto.randomUUID();
+    copy.userData = { ...this.selected.userData, editorId: id };
+    copy.name = `${this.selected.name} Copy`;
+    copy.position.x += 1;
+    this.scene.add(copy);
+    this.objects.set(id, copy);
+    this.select(copy);
+    this.emitChange();
+  }
+
+  deleteSelected(): void {
+    if (!this.selected) return;
+    const mesh = this.selected;
+    this.transform.detach();
+    this.selected = undefined;
+    this.scene.remove(mesh);
+    this.objects.delete(String(mesh.userData.editorId));
+    mesh.geometry.dispose();
+    if (Array.isArray(mesh.material)) mesh.material.forEach((material: THREE.Material) => material.dispose());
+    else mesh.material.dispose();
+    this.onSelection(undefined);
+    this.emitChange();
   }
 
   setTransform(axis: 'position' | 'rotation' | 'scale', component: 0 | 1 | 2, value: number): void {
@@ -156,19 +215,15 @@ export class ThreeWorkshop {
       this.selected[axis].setComponent(component, value);
     }
     this.emitChange();
-    this.onSelection({
-      id: String(this.selected.userData.editorId), name: this.selected.name,
-      position: [this.selected.position.x, this.selected.position.y, this.selected.position.z],
-      rotation: [this.selected.rotation.x, this.selected.rotation.y, this.selected.rotation.z],
-      scale: [this.selected.scale.x, this.selected.scale.y, this.selected.scale.z],
-    });
+    this.onSelection(this.selectionInfo());
   }
 
   load(document: SceneDocument): void {
     for (const mesh of this.objects.values()) {
       this.scene.remove(mesh);
       mesh.geometry.dispose();
-      (mesh.material as THREE.Material).dispose();
+      if (Array.isArray(mesh.material)) mesh.material.forEach((material: THREE.Material) => material.dispose());
+      else mesh.material.dispose();
     }
     this.objects.clear();
     for (const item of document.objects) {
@@ -213,6 +268,7 @@ export class ThreeWorkshop {
     cancelAnimationFrame(this.frame);
     this.resizeObserver?.disconnect();
     this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
+    this.renderer.domElement.removeEventListener('contextmenu', this.handleContextMenu);
     this.orbit.dispose();
     this.transform.dispose();
     this.renderer.dispose();

@@ -2,7 +2,7 @@ export function mountShell(root: HTMLElement): void {
   root.innerHTML = `
     <div class="app-frame">
       <header class="topbar">
-        <div class="brand-lockup"><div class="brand-mark">e</div><span>editor</span><span class="build-tag">0.5</span></div>
+        <div class="brand-lockup"><div class="brand-mark">e</div><span>editor</span><span class="build-tag">0.13</span></div>
         <div class="topbar-divider"></div>
         <button class="project-switcher" id="project-switcher" title="Open recent projects"><span class="project-dot"></span><span id="project-name">No project open</span><span class="chevron">⌄</span></button>
         <nav class="workspace-switcher" aria-label="Workspaces">
@@ -16,9 +16,12 @@ export function mountShell(root: HTMLElement): void {
           <button class="icon-button" data-action="new-project" title="New project">＋</button>
           <button class="top-action" data-action="open-folder">Open folder</button>
           <button class="top-action" data-action="import-files">Import files</button>
+          <button class="top-action" data-action="project-setup" title="Configure project type, languages, frameworks, runtimes, and commands">Project Setup</button>
           <button class="top-action" data-action="search-project" title="Search project files">Search</button>
-          <button class="top-action" data-action="undo-saved-edit" title="Undo last saved text edit (Ctrl/⌘+Alt+Z)" disabled>Undo</button>
-          <button class="top-action" data-action="redo-saved-edit" title="Redo saved text edit (Ctrl/⌘+Alt+Shift+Z)" disabled>Redo</button>
+          <button class="icon-button" data-action="undo-file-operation" title="Undo last file or folder operation (Ctrl/⌘+Alt+Shift+U)" aria-label="Undo file operation" disabled>↶</button>
+          <button class="icon-button" data-action="redo-file-operation" title="Redo file or folder operation (Ctrl/⌘+Alt+Shift+R)" aria-label="Redo file operation" disabled>↷</button>
+          <button class="top-action" data-action="undo-saved-edit" title="Undo last saved text edit (Ctrl/⌘+Alt+Z)" disabled>Undo Edit</button>
+          <button class="top-action" data-action="redo-saved-edit" title="Redo saved text edit (Ctrl/⌘+Alt+Shift+Z)" disabled>Redo Edit</button>
           <button class="top-action" data-action="file-history" title="Open the active file history">History</button>
           <button class="top-action" data-action="import-zip">Import ZIP</button>
           <button class="top-action" data-action="save-folder">Save folder</button>
@@ -29,8 +32,9 @@ export function mountShell(root: HTMLElement): void {
 
       <div class="app-body">
         <aside class="activity-rail" aria-label="Activity bar">
-          <button class="activity-button selected" title="Explorer">▤</button>
-          <button class="activity-button" title="Assets" data-action="assets-info">◈</button>
+          <button class="activity-button selected" title="Explorer" data-workspace="code">▤</button>
+          <button class="activity-button" title="Assets" aria-label="Open Asset Studio" data-workspace="assets">◈</button>
+          <button class="activity-button" title="Game Studio" aria-label="Open Game Studio" data-workspace="game">⌁</button>
           <div class="activity-spacer"></div>
           <button class="activity-button" title="About local storage" data-action="storage-info">◉</button>
         </aside>
@@ -49,14 +53,17 @@ export function mountShell(root: HTMLElement): void {
             <div class="toolbar-left"><span class="breadcrumb-muted" id="active-breadcrumb">No file selected</span></div>
             <div class="toolbar-right" id="workspace-tools"></div>
           </div>
-          <div class="work-content">
-            <section class="code-surface" id="code-surface"><div class="welcome-empty" id="editor-empty"><div class="welcome-symbol">{ }</div><h1>Start building.</h1><p>Open a project or create a new one. Your work stays on this device unless you explicitly export or connect a remote service.</p><button class="primary-button" data-action="new-project">Create project</button></div><div class="code-editor-host" id="code-editor-host"></div><div class="binary-view" id="binary-view"></div></section>
+          <div class="work-content" id="work-content">
+            <section class="code-surface" id="code-surface"><div class="welcome-empty" id="editor-empty"><div class="welcome-symbol">{ }</div><h1>Start building.</h1><p>Open a project or create a new one. Your work stays on this device unless you explicitly export or connect a remote service.</p><button class="primary-button" data-action="new-project">Create project</button></div><div class="code-pane-layout" id="code-pane-layout"><div class="code-pane" id="code-primary-pane"><div class="code-editor-host" id="code-editor-host"></div></div><div class="code-pane code-pane-split hidden" id="code-split-pane"><div class="code-pane-heading">SPLIT VIEW · SAME FILE</div><div class="code-editor-host" id="code-editor-split-host"></div></div></div><div class="binary-view" id="binary-view"></div></section>
+            <section class="game-surface hidden" id="game-surface"></section>
             <section class="scene-surface hidden" id="scene-surface"><div class="scene-viewport" id="scene-viewport"></div><div class="scene-empty hidden" id="scene-empty">Create a project to start a 3D scene.</div></section>
+            <section class="asset-surface hidden" id="asset-surface"><div class="asset-library-toolbar"><div class="asset-library-title"><strong>ASSET LIBRARY</strong><span id="asset-count">0 assets</span></div><input id="asset-search" class="asset-search" type="search" placeholder="Search assets by name or path" aria-label="Search assets"><select id="asset-filter" class="asset-filter" aria-label="Filter asset category"><option value="all">All types</option><option value="image">Images</option><option value="audio">Audio</option><option value="video">Video</option><option value="model">3D Models</option><option value="shader">Shaders</option><option value="font">Fonts</option><option value="script">Scripts</option><option value="document">Documents</option><option value="other">Other</option></select><button class="tool-button" data-action="import-files">＋ Import</button><button class="tool-button" data-action="refresh-assets">↻ Refresh</button></div><div class="asset-browser-body"><div class="asset-grid-wrap"><div class="asset-grid" id="asset-grid"></div></div><aside class="asset-detail" id="asset-detail"><div class="asset-detail-empty"><div class="asset-empty-icon">◈</div><strong>Asset preview</strong><span>Select an asset to preview it and inspect its details.</span></div></aside></div></section>
+            <section class="preview-surface hidden" id="preview-surface"><div class="preview-panel-toolbar"><span class="preview-heading">LIVE PREVIEW</span><select id="preview-entry" class="preview-entry-select" aria-label="Preview HTML entry"></select><div class="preview-device-tools"><button class="tool-button selected" data-preview-device="desktop">Desktop</button><button class="tool-button" data-preview-device="tablet">Tablet</button><button class="tool-button" data-preview-device="mobile">Mobile</button></div><button class="tool-button" data-action="refresh-preview" title="Reload preview">↻</button><button class="tool-button" data-action="stop-preview" title="Stop project preview">Stop</button><button class="tool-button" data-action="close-preview" title="Close preview">×</button></div><div class="preview-frame-wrap" id="preview-frame-wrap" data-preview-device="desktop"><div class="preview-frame-host" id="preview-frame-host"></div></div><div class="preview-capabilities" id="preview-capabilities">Checking browser capabilities…</div></section>
             <section class="coming-soon hidden" id="coming-soon"><div class="coming-card"><div class="coming-icon" id="coming-icon">◫</div><div class="eyebrow">EDITOR WORKSPACE</div><h1 id="coming-title">Visual Studio</h1><p id="coming-description">A shared visual design workspace is part of the roadmap. It will use the same project, files, assets, and history as the other workspaces.</p><span class="coming-status">Planned workspace · foundation phase</span></div></section>
           </div>
           <div class="panel-splitter horizontal" data-resize="bottom" role="separator" aria-label="Resize bottom panel" tabindex="0"></div>
           <div class="bottom-panel" id="bottom-panel">
-            <div class="bottom-panel-tabs"><button class="bottom-tab active" data-bottom="output">OUTPUT</button><button class="bottom-tab" data-bottom="problems">PROBLEMS</button><button class="bottom-tab" data-bottom="console">CONSOLE</button><div class="bottom-spacer"></div><button class="small-quiet" data-action="toggle-bottom">Hide panel</button></div>
+            <div class="bottom-panel-tabs"><button class="bottom-tab active" data-bottom="output">OUTPUT</button><button class="bottom-tab" data-bottom="problems">PROBLEMS</button><button class="bottom-tab" data-bottom="console">CONSOLE</button><div class="bottom-spacer"></div><button class="small-quiet" data-action="clear-runtime-console">Clear console</button><button class="small-quiet" data-action="toggle-bottom">Hide panel</button></div>
             <div class="bottom-content" id="bottom-content"><div class="output-line"><span class="output-mark">●</span> Editor foundation initialized. Project files are stored locally in this browser.</div></div>
           </div>
         </main>
@@ -68,7 +75,7 @@ export function mountShell(root: HTMLElement): void {
         </aside>
       </div>
 
-      <footer class="statusbar"><div class="status-left"><span class="status-pill"><i></i> LOCAL</span><span id="status-project">No project</span><span class="status-divider"></span><span id="status-message">Ready</span></div><div class="status-right"><span>Foundation 0.5.0</span><span class="status-divider"></span><span>Browser-native</span></div></footer>
+      <footer class="statusbar"><div class="status-left"><span class="status-pill"><i></i> LOCAL</span><span id="status-project">No project</span><span class="status-divider"></span><span id="status-message">Ready</span></div><div class="status-right"><span>Foundation 0.13.0</span><span class="status-divider"></span><span id="editor-cursor-status">Ln 1, Col 1</span><span class="status-divider"></span><span>Browser-native</span></div></footer>
     </div>
     <input id="zip-input" type="file" accept=".zip,application/zip" hidden />
     <input id="files-input" type="file" multiple hidden />

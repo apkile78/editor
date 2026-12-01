@@ -1,7 +1,7 @@
-import type { FileVersionRecord, ProjectFileHandleRecord, ProjectFileRecord, ProjectRecord, ProjectTextEditHistory, RecoveryDraftRecord, TextEditHistoryEntry } from './types';
+import type { FileVersionRecord, ProjectFileHandleRecord, ProjectFileRecord, ProjectRecord, ProjectTextEditHistory, ProjectOperationEntry, ProjectOperationHistory, RecoveryDraftRecord, TextEditHistoryEntry } from './types';
 
 const DB_NAME = 'editor-local-workspaces';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const OPFS_THRESHOLD = 2 * 1024 * 1024;
 const OPFS_DIRECTORY = 'editor-file-blobs';
 
@@ -47,6 +47,7 @@ function openDatabase(): Promise<IDBDatabase> {
         drafts.createIndex('projectId', 'projectId');
       }
       if (!db.objectStoreNames.contains('editHistory')) db.createObjectStore('editHistory', { keyPath: 'projectId' });
+      if (!db.objectStoreNames.contains('operationHistory')) db.createObjectStore('operationHistory', { keyPath: 'projectId' });
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error('Could not open local project storage.'));
@@ -210,6 +211,150 @@ export async function deleteRecoveryDraft(projectId: string, path: string): Prom
   await transactionDone(tx);
 }
 
+const MAX_PROJECT_OPERATIONS = 24;
+const MAX_PROJECT_OPERATION_BYTES = 12 * 1024 * 1024;
+
+function projectOperationBytes(entry: ProjectOperationEntry): number {
+  const records = [...entry.before, ...entry.after];
+  return records.reduce((sum, file) => sum + (typeof file.content === 'string' ? new Blob([file.content]).size : file.content.size), 0);
+}
+
+export async function getProjectOperationHistory(projectId: string): Promise<ProjectOperationHistory> {
+  const db = await openDatabase();
+  const history = await requestResult<ProjectOperationHistory | undefined>(db.transaction('operationHistory', 'readonly').objectStore('operationHistory').get(projectId));
+  return history ?? { projectId, undo: [], redo: [] };
+}
+
+export async function recordProjectOperation(projectId: string, entry: ProjectOperationEntry): Promise<boolean> {
+  if (projectOperationBytes(entry) > MAX_PROJECT_OPERATION_BYTES) return false;
+  const db = await openDatabase();
+  const tx = db.transaction('operationHistory', 'readwrite');
+  const store = tx.objectStore('operationHistory');
+  const request = store.get(projectId);
+  request.onsuccess = () => {
+    const current = (request.result as ProjectOperationHistory | undefined) ?? { projectId, undo: [], redo: [] };
+    const undo = [...current.undo, entry].slice(-MAX_PROJECT_OPERATIONS);
+    let total = undo.reduce((sum, item) => sum + projectOperationBytes(item), 0);
+    while (total > MAX_PROJECT_OPERATION_BYTES && undo.length > 1) {
+      total -= projectOperationBytes(undo[0]);
+      undo.shift();
+    }
+    store.put({ projectId, undo, redo: [] } satisfies ProjectOperationHistory);
+  };
+  await transactionDone(tx);
+  return true;
+}
+
+export async function clearProjectOperationHistory(projectId: string): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction('operationHistory', 'readwrite');
+  tx.objectStore('operationHistory').put({ projectId, undo: [], redo: [] } satisfies ProjectOperationHistory);
+  await transactionDone(tx);
+}
+
+export async function saveProjectOperationHistory(history: ProjectOperationHistory): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction('operationHistory', 'readwrite');
+  tx.objectStore('operationHistory').put(history);
+  await transactionDone(tx);
+}
+
+async function blobsEqual(left: Blob, right: Blob): Promise<boolean> {
+  if (left.size !== right.size || left.type !== right.type) return false;
+  const [leftBytes, rightBytes] = await Promise.all([left.arrayBuffer(), right.arrayBuffer()]);
+  const a = new Uint8Array(leftBytes);
+  const b = new Uint8Array(rightBytes);
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index += 1) if (a[index] !== b[index]) return false;
+  return true;
+}
+
+/** Replace a set of local project records after an operation snapshot has been validated. */
+export async function replaceProjectFileSnapshot(
+  projectId: string,
+  paths: string[],
+  expected: ProjectFileRecord[],
+  replacement: ProjectFileRecord[],
+  pathMap?: Record<string, string>,
+): Promise<void> {
+  const pathSet = new Set(paths);
+  const currentMetadata = (await getFiles(projectId, { hydrate: false })).filter((file) => pathSet.has(file.path));
+  const current = (await Promise.all(currentMetadata.map((file) => getFile(projectId, file.path)))).filter((file): file is ProjectFileRecord => Boolean(file));
+  const signature = (file: ProjectFileRecord) => `${file.path}\u0000${file.kind}\u0000${file.size}\u0000${file.mimeType}\u0000${file.updatedAt}`;
+  const expectedByPath = new Map(expected.map((file) => [file.path, file]));
+  const currentByPath = new Map(current.map((file) => [file.path, file]));
+  if (expectedByPath.size !== expected.length || currentByPath.size !== current.length || expected.length !== current.length) {
+    throw new Error('Cannot apply file-operation history: project paths changed since this operation.');
+  }
+  for (const [path, expectedFile] of expectedByPath) {
+    const actual = currentByPath.get(path);
+    if (!actual || signature(actual) !== signature(expectedFile)) {
+      throw new Error(`Cannot apply file-operation history: “${path}” changed since this operation.`);
+    }
+    if (typeof actual.content === 'string' && typeof expectedFile.content === 'string' && actual.content !== expectedFile.content) {
+      throw new Error(`Cannot apply file-operation history: “${path}” content changed since this operation.`);
+    }
+    if (actual.content instanceof Blob && expectedFile.content instanceof Blob && !(await blobsEqual(actual.content, expectedFile.content))) {
+      throw new Error(`Cannot apply file-operation history: “${path}” binary content changed since this operation.`);
+    }
+    if (typeof actual.content !== typeof expectedFile.content) {
+      throw new Error(`Cannot apply file-operation history: “${path}” content type changed since this operation.`);
+    }
+  }
+  for (const file of replacement) {
+    if (!pathSet.has(file.path) || file.projectId !== projectId) throw new Error('Invalid file-operation snapshot.');
+  }
+  const db = await openDatabase();
+  const [raw, versions, drafts, editHistory] = await Promise.all([
+    requestResult<StoredProjectFile[]>(db.transaction('files', 'readonly').objectStore('files').index('projectId').getAll(projectId)),
+    requestResult<FileVersionRecord[]>(db.transaction('fileVersions', 'readonly').objectStore('fileVersions').index('projectId').getAll(projectId)),
+    requestResult<RecoveryDraftRecord[]>(db.transaction('drafts', 'readonly').objectStore('drafts').index('projectId').getAll(projectId)),
+    requestResult<ProjectTextEditHistory | undefined>(db.transaction('editHistory', 'readonly').objectStore('editHistory').get(projectId)),
+    requestResult<ProjectOperationHistory | undefined>(db.transaction('operationHistory', 'readonly').objectStore('operationHistory').get(projectId)),
+  ]);
+  const rawByPath = new Map(raw.map((file) => [file.path, file]));
+  const prepared = await Promise.all(replacement.map(prepareFile));
+  const tx = db.transaction(['files', 'fileVersions', 'drafts', 'editHistory'], 'readwrite');
+  const store = tx.objectStore('files');
+  const versionStore = tx.objectStore('fileVersions');
+  const draftStore = tx.objectStore('drafts');
+  for (const path of paths) {
+    store.delete([projectId, path]);
+    for (const version of versions) if (version.path === path) versionStore.delete([projectId, path, version.createdAt]);
+    draftStore.delete([projectId, path]);
+  }
+  for (const file of prepared) store.put(file);
+  if (pathMap) {
+    for (const version of versions) {
+      const nextPath = pathMap[version.path];
+      if (nextPath) versionStore.put({ ...version, path: nextPath });
+    }
+    for (const draft of drafts) {
+      const nextPath = pathMap[draft.path];
+      if (nextPath) draftStore.put({ ...draft, path: nextPath });
+    }
+    if (editHistory) {
+      const moveEntry = (entry: TextEditHistoryEntry): TextEditHistoryEntry => ({ ...entry, path: pathMap[entry.path] ?? entry.path });
+      tx.objectStore('editHistory').put({ projectId, undo: editHistory.undo.map(moveEntry), redo: editHistory.redo.map(moveEntry) } satisfies ProjectTextEditHistory);
+    }
+  } else if (editHistory) {
+    const changed = new Set(paths);
+    tx.objectStore('editHistory').put({
+      projectId,
+      undo: editHistory.undo.filter((entry) => !changed.has(entry.path)),
+      redo: editHistory.redo.filter((entry) => !changed.has(entry.path)),
+    } satisfies ProjectTextEditHistory);
+  }
+  await transactionDone(tx);
+  const retainedKeys = new Set(prepared.map((file) => file.opfsKey).filter(Boolean));
+  await Promise.all(paths.map((path) => {
+    const key = rawByPath.get(path)?.opfsKey;
+    return key && !retainedKeys.has(key) ? removeOpfsBlob(key) : Promise.resolve();
+  }));
+  const project = await getProject(projectId);
+  if (project) await saveProject({ ...project, updatedAt: Date.now() });
+}
+
 const MAX_TEXT_EDITS = 80;
 const MAX_TEXT_EDIT_HISTORY_BYTES = 8 * 1024 * 1024;
 const MAX_TEXT_EDIT_FILE_BYTES = 512 * 1024;
@@ -306,10 +451,11 @@ export async function saveProject(project: ProjectRecord): Promise<void> {
 export async function deleteProject(projectId: string): Promise<void> {
   const db = await openDatabase();
   const rawFiles = await requestResult<StoredProjectFile[]>(db.transaction('files', 'readonly').objectStore('files').index('projectId').getAll(projectId));
-  const tx = db.transaction(['projects', 'files', 'handles', 'fileVersions', 'drafts', 'editHistory'], 'readwrite');
+  const tx = db.transaction(['projects', 'files', 'handles', 'fileVersions', 'drafts', 'editHistory', 'operationHistory'], 'readwrite');
   tx.objectStore('projects').delete(projectId);
   tx.objectStore('handles').delete(projectId);
   tx.objectStore('editHistory').delete(projectId);
+  tx.objectStore('operationHistory').delete(projectId);
   for (const storeName of ['fileVersions', 'drafts']) {
     const store = tx.objectStore(storeName);
     const cursorRequest = store.index('projectId').openKeyCursor(IDBKeyRange.only(projectId));
@@ -346,17 +492,19 @@ export interface ProjectStorageStats {
   versionBytes: number;
   recoveryDraftBytes: number;
   editHistoryBytes: number;
+  fileOperationHistoryBytes: number;
   managedBytes: number;
 }
 
 /** Return a logical project-size estimate without hydrating OPFS-backed blobs. */
 export async function getProjectStorageStats(projectId: string): Promise<ProjectStorageStats> {
   const db = await openDatabase();
-  const [files, versions, drafts, editHistory] = await Promise.all([
+  const [files, versions, drafts, editHistory, operationHistory] = await Promise.all([
     requestResult<StoredProjectFile[]>(db.transaction('files', 'readonly').objectStore('files').index('projectId').getAll(projectId)),
     requestResult<FileVersionRecord[]>(db.transaction('fileVersions', 'readonly').objectStore('fileVersions').index('projectId').getAll(projectId)),
     requestResult<RecoveryDraftRecord[]>(db.transaction('drafts', 'readonly').objectStore('drafts').index('projectId').getAll(projectId)),
     requestResult<ProjectTextEditHistory | undefined>(db.transaction('editHistory', 'readonly').objectStore('editHistory').get(projectId)),
+    requestResult<ProjectOperationHistory | undefined>(db.transaction('operationHistory', 'readonly').objectStore('operationHistory').get(projectId)),
   ]);
   const regularFiles = files.filter((file) => file.kind === 'file');
   const localFileBytes = regularFiles.filter((file) => !file.external).reduce((sum, file) => sum + Math.max(0, file.size), 0);
@@ -365,6 +513,8 @@ export async function getProjectStorageStats(projectId: string): Promise<Project
   const recoveryDraftBytes = drafts.reduce((sum, item) => sum + new Blob([item.content]).size, 0);
   const editEntries = [...(editHistory?.undo ?? []), ...(editHistory?.redo ?? [])];
   const editHistoryBytes = editEntries.reduce((sum, item) => sum + editEntryBytes(item), 0);
+  const operationEntries = [...(operationHistory?.undo ?? []), ...(operationHistory?.redo ?? [])];
+  const fileOperationHistoryBytes = operationEntries.reduce((sum, item) => sum + projectOperationBytes(item), 0);
   return {
     fileCount: regularFiles.length,
     directoryCount: files.filter((file) => file.kind === 'directory').length,
@@ -374,7 +524,8 @@ export async function getProjectStorageStats(projectId: string): Promise<Project
     versionBytes,
     recoveryDraftBytes,
     editHistoryBytes,
-    managedBytes: localFileBytes + versionBytes + recoveryDraftBytes + editHistoryBytes,
+    fileOperationHistoryBytes,
+    managedBytes: localFileBytes + versionBytes + recoveryDraftBytes + editHistoryBytes + fileOperationHistoryBytes,
   };
 }
 
