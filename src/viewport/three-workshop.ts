@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import type { SceneDocument, SceneObjectRecord } from '../core/types';
-import { createEditableCube, extrudeMeshFace, toBufferGeometry, validateEditableMesh, type EditableMeshData } from './mesh-model';
+import { createEditableCube, extrudeMeshFace, moveMeshVertex, toBufferGeometry, validateEditableMesh, type EditableMeshData } from './mesh-model';
 
 export interface SelectionInfo {
   id: string;
@@ -160,6 +160,18 @@ export class ThreeWorkshop {
     mesh.position.set(this.objects.size % 3, 0.7, Math.floor(this.objects.size / 3));
     mesh.castShadow = true; mesh.receiveShadow = true;
     this.scene.add(mesh); this.objects.set(id, mesh); this.select(mesh); this.emitChange();
+  }
+
+  moveSelectedVertex(index: number, position: [number, number, number]): void {
+    if (!this.selected || this.selected.userData.editorType !== 'mesh') throw new Error('Select an editable mesh first.');
+    const current = this.selected.userData.meshData as EditableMeshData | undefined;
+    if (!current) throw new Error('The selected mesh has no editable topology.');
+    const next = moveMeshVertex(current, index, position);
+    const previous = this.selected.geometry;
+    this.selected.geometry = this.makeEditableGeometry(next);
+    this.selected.userData.meshData = next;
+    previous.dispose();
+    this.emitChange();
   }
 
   extrudeSelectedTopFace(distance = 0.5): void {
