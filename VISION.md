@@ -124,6 +124,7 @@ The roadmap is directional, not a rigid promise or a requirement to finish each 
 | Workspace and extension foundation (0.15.0) | Layout profiles, command registry, extension manifests and permission-aware lifecycle contracts | Users can save studio layouts, discover core commands, and build against explicit extension APIs; external package isolation and installation remain future work. |
 | Advanced 3D viewport (0.16.0) | Camera presets, framing, visibility controls, viewport diagnostics | 3D Studio gains efficient scene navigation and viewport inspection while retaining project-native scene data. |
 | Mesh modeling foundation (0.17.0) | Editable polygon topology, mesh validation, and basic face extrusion | 3D Studio begins supporting editable mesh geometry alongside legacy primitives; component selection and broader modeling tools remain future work. |
+| Materials and node editor (0.18.0) | Validated PBR material graph, live material controls, and saved node connections | Materials become project data and are editable through a small graph-based workflow; arbitrary shader authoring and free-form graph editing remain future work. |
 | 3D foundations | Advanced viewport and scene model | More capable scene navigation, organization, transforms, and reusable scene data. |
 | Modeling | Mesh editing and modeling tools | Build and edit 3D assets directly where browser capabilities permit. |
 | Materials | Materials and node editor | Author materials, shaders, and connected visual graphs. |
