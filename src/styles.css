@@ -706,3 +706,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent-stro
 }
 
 .coming-soon:has(.visual-studio-host) { display: block; padding: 0; overflow: hidden; background: #111722; }
+
+.app-body.visual-mode { grid-template-columns: 46px 0 0 minmax(0,1fr) 0 0; }
+.app-body.visual-mode > .sidebar,
+.app-body.visual-mode > .panel-splitter,
+.app-body.visual-mode > .inspector { display: none; }
