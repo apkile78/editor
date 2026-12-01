@@ -184,7 +184,10 @@ export class SandboxedExtensionManager {
     for (const record of stored) {
       if (!record.enabled || activePackageFrames.has(record.manifest.id)) continue;
       try { await this.activateRecord(record); }
-      catch (error) { console.warn('Extension could not be restored:', record.manifest.id, error); }
+      catch (error) {
+        console.warn('Extension could not be restored:', record.manifest.id, error);
+        await writeStoredPackage({ ...record, enabled: false }).catch(() => undefined);
+      }
     }
   }
 
