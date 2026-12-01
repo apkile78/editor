@@ -1547,18 +1547,29 @@ async function renameCurrentProject(): Promise<void> {
   catch (error) { toast(error instanceof Error ? error.message : 'Could not rename project.', 'error'); }
 }
 
-async function showInspector(selection?: { id: string; name: string; position: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number] }): Promise<void> {
+async function showInspector(selection?: SelectionInfo): Promise<void> {
   if (!selection || !state.scene) {
     inspectorContent.innerHTML = '<div class="inspector-empty"><div class="inspector-cube">◇</div><strong>Nothing selected</strong><span>Select an object in the 3D workspace to inspect its properties.</span></div>';
-    return;
+    return Promise.resolve();
   }
   const group = (label: string, key: 'position' | 'rotation' | 'scale', values: number[]) => `<div class="property-group"><div class="property-label">${label}</div><div class="vector-fields">${values.map((value, index) => `<label><span>${['X', 'Y', 'Z'][index]}</span><input type="number" step="0.1" data-transform="${key}" data-axis="${index}" value="${Number(value.toFixed(3))}" /></label>`).join('')}</div></div>`;
-  inspectorContent.innerHTML = `<div class="object-heading"><span class="object-kind">◇</span><div><strong>${safeText(selection.name)}</strong><small>Mesh object</small></div></div><div class="inspector-section"><div class="section-title">TRANSFORM</div>${group('Position', 'position', selection.position)}${group('Rotation · radians', 'rotation', selection.rotation)}${group('Scale', 'scale', selection.scale)}</div><div class="inspector-hint">Changes are saved into the project's scene file.</div>`;
+  const material = state.scene.getSelectedMaterial() ?? { color: '#7f9ed1', roughness: 0.62, metalness: 0.05 };
+  inspectorContent.innerHTML = `<div class="object-heading"><span class="object-kind">◇</span><div><strong>${safeText(selection.name)}</strong><small>Mesh object</small></div></div><div class="inspector-section"><div class="section-title">TRANSFORM</div>${group('Position', 'position', selection.position)}${group('Rotation · radians', 'rotation', selection.rotation)}${group('Scale', 'scale', selection.scale)}</div><div class="inspector-section material-editor"><div class="section-title">MATERIAL · PBR</div><div class="material-control"><label for="material-color">Base color</label><input id="material-color" type="color" value="${material.color}" data-material="color" /></div><div class="material-control"><label for="material-roughness">Roughness <output data-value-for="roughness">${material.roughness.toFixed(2)}</output></label><input id="material-roughness" type="range" min="0" max="1" step="0.01" value="${material.roughness}" data-material="roughness" /></div><div class="material-control"><label for="material-metalness">Metalness <output data-value-for="metalness">${material.metalness.toFixed(2)}</output></label><input id="material-metalness" type="range" min="0" max="1" step="0.01" value="${material.metalness}" data-material="metalness" /></div><div class="node-editor"><div class="node-editor-heading">MATERIAL GRAPH <span>v1</span></div><div class="node-graph-canvas"><div class="material-node"><strong>PBR Surface</strong><small>Base Color · Roughness · Metalness</small><i>Surface output</i></div><div class="node-link" aria-hidden="true">──────▶</div><div class="material-node output-node"><strong>Material Output</strong><small>Surface input</small></div></div><div class="node-editor-note">PBR Surface is connected to Material Output. Edit the inputs above to update the graph.</div></div></div><div class="inspector-hint">Material graph and transforms are saved into the project's scene file.</div>`;
   inspectorContent.querySelectorAll<HTMLInputElement>('[data-transform]').forEach((input) => input.addEventListener('change', () => {
     const axis = Number(input.dataset.axis) as 0 | 1 | 2;
     const key = input.dataset.transform as 'position' | 'rotation' | 'scale';
     state.scene?.setTransform(key, axis, Number(input.value));
   }));
+  inspectorContent.querySelectorAll<HTMLInputElement>('[data-material]').forEach((input) => input.addEventListener('input', () => {
+    const key = input.dataset.material as 'color' | 'roughness' | 'metalness';
+    const value = key === 'color' ? input.value : Number(input.value);
+    try {
+      state.scene?.updateSelectedMaterial({ [key]: value });
+      const output = inspectorContent.querySelector<HTMLOutputElement>(`[data-value-for="${key}"]`);
+      if (output && typeof value === 'number') output.value = value.toFixed(2);
+    } catch (error) { toast(error instanceof Error ? error.message : 'Could not update material.', 'error'); }
+  }));
+  return Promise.resolve();
 }
 
 async function loadSceneDocument(projectId: string): Promise<SceneDocument> {
