@@ -1,5 +1,3 @@
-import type { VisualDesignDocument } from './visual-types';
-
 export type VisualElementType = 'text' | 'button' | 'rectangle' | 'card' | 'image' | 'container';
 
 export interface VisualElement {
@@ -110,7 +108,7 @@ export class VisualStudio {
   private selectedId?: string;
   private activePreset = 'Desktop';
   private readonly abort = new AbortController();
-  private dragging?: { id: string; startX: number; startY: number; originX: number; originY: number };
+  private dragging?: { id: string; startX: number; startY: number; originX: number; originY: number; scaleX: number; scaleY: number };
   private readonly root: HTMLElement;
 
   constructor(host: HTMLElement, document: VisualDesignDocument, private readonly onChange: (document: VisualDesignDocument) => void, private readonly onExport: (html: string, css: string) => void) {
@@ -139,9 +137,9 @@ export class VisualStudio {
       const isSelected = item.id === this.selectedId;
       const left = item.x / width * 100, top = item.y / height * 100;
       const w = item.width / width * 100, h = item.height / height * 100;
-      const tag = item.type === 'button' ? 'button' : item.type === 'text' ? 'div' : 'div';
+      const tag = 'div';
       const text = item.type === 'image' ? 'Image placeholder' : escapeHtml(item.text || item.name);
-      return `<${tag} type="${item.type === 'button' ? 'button' : undefined}" class="visual-element visual-${item.type}${isSelected ? ' is-selected' : ''}" data-visual-element="${item.id}" style="left:${left}%;top:${top}%;width:${w}%;height:${h}%;background:${item.fill};color:${item.color};font-size:${item.fontSize}px;border-radius:${item.radius}px">${text}${isSelected ? '<span class="visual-resize-handle" aria-hidden="true"></span>' : ''}</${tag}>`;
+      return `<${tag} class="visual-element visual-${item.type}${isSelected ? ' is-selected' : ''}" data-visual-element="${item.id}" style="left:${left}%;top:${top}%;width:${w}%;height:${h}%;background:${item.fill};color:${item.color};font-size:${item.fontSize}px;border-radius:${item.radius}px">${text}${isSelected ? '<span class="visual-resize-handle" aria-hidden="true"></span>' : ''}</${tag}>`;
     }).join('');
     const presetOptions = PRESETS.map((preset) => `<option value="${preset.name}" ${preset.name === this.activePreset ? 'selected' : ''}>${preset.name} · ${preset.width} × ${preset.height}</option>`).join('');
     this.root.innerHTML = `
@@ -273,19 +271,20 @@ export class VisualStudio {
     const item = this.document.elements.find((entry) => entry.id === element.dataset.visualElement); if (!item) return;
     this.selectedId = item.id;
     const rect = this.root.querySelector<HTMLElement>('.visual-artboard')!.getBoundingClientRect();
-    this.dragging = { id: item.id, startX: event.clientX, startY: event.clientY, originX: item.x, originY: item.y };
+    const scaleX = this.document.artboard.width / rect.width;
+    const scaleY = this.document.artboard.height / rect.height;
+    this.dragging = { id: item.id, startX: event.clientX, startY: event.clientY, originX: item.x, originY: item.y, scaleX, scaleY };
     element.classList.add('is-selected');
     this.root.querySelectorAll('[data-visual-element]').forEach((node) => node.classList.toggle('is-selected', node === element));
-    (this.dragging as { id: string; startX: number; startY: number; originX: number; originY: number } & { scaleX?: number; scaleY?: number }).scaleX = this.document.artboard.width / rect.width;
-    (this.dragging as { id: string; startX: number; startY: number; originX: number; originY: number } & { scaleY?: number }).scaleY = this.document.artboard.height / rect.height;
+
   }
 
   private handlePointerMove(event: PointerEvent): void {
     if (!this.dragging) return;
-    const drag = this.dragging as typeof this.dragging & { scaleX?: number; scaleY?: number };
-    const item = this.document.elements.find((entry) => entry.id === drag!.id); if (!item) return;
-    item.x = clamp(drag!.originX + (event.clientX - drag!.startX) * (drag!.scaleX ?? 1), 0, this.document.artboard.width - item.width);
-    item.y = clamp(drag!.originY + (event.clientY - drag!.startY) * (drag!.scaleY ?? 1), 0, this.document.artboard.height - item.height);
+    const drag = this.dragging;
+    const item = this.document.elements.find((entry) => entry.id === drag.id); if (!item) return;
+    item.x = clamp(drag.originX + (event.clientX - drag.startX) * drag.scaleX, 0, this.document.artboard.width - item.width);
+    item.y = clamp(drag.originY + (event.clientY - drag.startY) * drag.scaleY, 0, this.document.artboard.height - item.height);
     const element = this.root.querySelector<HTMLElement>(`[data-visual-element="${item.id}"]`);
     if (element) { element.style.left = `${item.x / this.document.artboard.width * 100}%`; element.style.top = `${item.y / this.document.artboard.height * 100}%`; }
   }
