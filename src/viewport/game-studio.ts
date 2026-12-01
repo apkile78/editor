@@ -46,6 +46,7 @@ function normalizeDocument(input: GameSceneDocument): GameSceneDocument {
     locked: item.locked === true,
     bodyType: (['none', 'static', 'dynamic'].includes(item.bodyType ?? '') ? item.bodyType : 'none') as GameObjectRecord['bodyType'],
     solid: item.solid === true,
+    trigger: item.trigger === true,
     controls: item.controls === true,
     gravityScale: clamp(Number.isFinite(item.gravityScale) ? item.gravityScale! : 1, 0, 4),
     moveSpeed: clamp(Number.isFinite(item.moveSpeed) ? item.moveSpeed! : 260, 0, 2000),
@@ -322,6 +323,8 @@ export class GameStudio {
       ${object.type === 'tilemap' ? this.renderTilemapInspector(object) : ''}
       <label class="game-property-field"><span>Body</span><select data-game-prop="bodyType"><option value="none" ${object.bodyType === 'none' || !object.bodyType ? 'selected' : ''}>None</option><option value="static" ${object.bodyType === 'static' ? 'selected' : ''}>Static</option><option value="dynamic" ${object.bodyType === 'dynamic' ? 'selected' : ''}>Dynamic</option></select></label>
       <label class="game-property-field"><span>Solid</span><input type="checkbox" data-game-prop="solid" ${object.solid ? 'checked' : ''} /></label>
+      <label class="game-property-field"><span>Trigger volume</span><input type="checkbox" data-game-prop="trigger" ${object.trigger ? 'checked' : ''} /></label>
+      <div class="game-asset-reference">Trigger volumes do not block movement. Scripts can listen for collisionEnter and collisionExit.</div>
       ${object.type !== 'tilemap' ? `<label class="game-property-field"><span>Collision</span><select data-game-prop="collisionShape"><option value="box" ${object.collisionShape !== 'circle' ? 'selected' : ''}>Box</option><option value="circle" ${object.collisionShape === 'circle' ? 'selected' : ''}>Circle</option></select></label>${object.bodyType !== 'none' ? `${number('Hitbox W', 'collisionWidth', object.collisionWidth ?? object.width)}${number('Hitbox H', 'collisionHeight', object.collisionHeight ?? object.height)}${number('Hitbox X', 'collisionOffsetX', object.collisionOffsetX ?? 0)}${number('Hitbox Y', 'collisionOffsetY', object.collisionOffsetY ?? 0)}` : ''}` : ''}
       ${object.bodyType === 'dynamic' ? `<label class="game-property-field"><span>Controls</span><input type="checkbox" data-game-prop="controls" ${object.controls ? 'checked' : ''} /></label>${number('Gravity ×', 'gravityScale', object.gravityScale ?? 1, 0.1)}${number('Move speed', 'moveSpeed', object.moveSpeed ?? 260)}${number('Jump speed', 'jumpSpeed', object.jumpSpeed ?? 560)}` : ''}
       <label class="game-property-field"><span>Script</span><select data-game-prop="scriptPath"><option value="">None</option>${(() => { const paths = this.listScripts(); if (object.scriptPath && !paths.includes(object.scriptPath)) paths.unshift(object.scriptPath); return paths.map((path) => `<option value="${escapeHtml(path)}" ${object.scriptPath === path ? 'selected' : ''}>${escapeHtml(path)}</option>`).join(''); })()}</select></label>
@@ -526,6 +529,7 @@ export class GameStudio {
     else if (property === 'scriptPath') object.scriptPath = target.value || undefined;
     else if (property === 'collisionShape') object.collisionShape = target.value === 'circle' ? 'circle' : 'box';
     else if (property === 'solid' && target instanceof HTMLInputElement) object.solid = target.checked;
+    else if (property === 'trigger' && target instanceof HTMLInputElement) object.trigger = target.checked;
     else if (property === 'controls' && target instanceof HTMLInputElement) object.controls = target.checked;
     else if (property === 'x' || property === 'y' || property === 'rotation' || property === 'opacity' || property === 'gravityScale' || property === 'moveSpeed' || property === 'jumpSpeed') {
       const value = Number(target.value);
