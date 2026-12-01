@@ -33,7 +33,7 @@ export function validateRigDefinition(value: unknown): value is RigDefinition {
   if (!value || typeof value !== 'object') return false;
   const rig = value as Partial<RigDefinition>;
   if (rig.version !== 1 || !Array.isArray(rig.bones) || rig.bones.length < 2 || rig.bones.length > 128 || !Array.isArray(rig.weights) || rig.weights.length > 2000000) return false;
-  if (rig.weights.some((weights) => !Array.isArray(weights) || weights.length !== 4 || !weights.every((weight) => typeof weight === 'number' && Number.isFinite(weight) && weight >= 0 && weight <= 1) || Math.abs(weights.reduce((sum, weight) => sum + weight, 0) - 1) > 0.001)) return false;
+  if (rig.weights.some((weights) => !Array.isArray(weights) || weights.length !== 4 || !weights.every((weight) => typeof weight === 'number' && Number.isFinite(weight) && weight >= 0 && weight <= 1) || Math.abs(weights.reduce((sum, weight) => sum + weight, 0) - 1) > 0.001 || weights.some((weight, index) => index >= rig.bones!.length && weight > 0))) return false;
   const ids = new Set<string>();
   let roots = 0;
   for (const bone of rig.bones) {
