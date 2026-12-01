@@ -80,8 +80,8 @@ export function validateVisualDesign(raw: unknown): VisualDesignDocument | undef
   const components = Array.isArray(value.components) ? value.components.slice(0, 100).flatMap((rawComponent) => {
     if (!rawComponent || typeof rawComponent !== 'object') return [];
     const component = rawComponent as Record<string, unknown>;
-    const element = elements.find((item) => item.id === (component.element as Record<string, unknown> | undefined)?.id)
-      ?? normalizeStandaloneElement(component.element, width, height);
+    const matchingElement = elements.find((item) => item.id === (component.element as Record<string, unknown> | undefined)?.id);
+    const element = matchingElement ? structuredClone(matchingElement) : normalizeStandaloneElement(component.element, width, height);
     return typeof component.id === 'string' && element ? [{ id: component.id.slice(0, 100), name: typeof component.name === 'string' ? component.name.slice(0, 100) : 'Component', element }] : [];
   }) : [];
   const rawTokens = value.tokens && typeof value.tokens === 'object' ? (value.tokens as Record<string, unknown>).colors : undefined;
@@ -251,7 +251,9 @@ export class VisualStudio {
       canvasItem.style.height = `${item.height / this.document.artboard.height * 100}%`;
       canvasItem.style.background = item.fill; canvasItem.style.color = item.color;
       canvasItem.style.fontSize = `${item.fontSize}px`; canvasItem.style.borderRadius = `${item.radius}px`;
+      const resizeHandle = canvasItem.querySelector('.visual-resize-handle');
       canvasItem.textContent = item.type === 'image' ? 'Image placeholder' : item.text || item.name;
+      if (resizeHandle) canvasItem.append(resizeHandle);
     }
     this.onChange(structuredClone(this.document));
   }
@@ -260,8 +262,17 @@ export class VisualStudio {
     const target = event.target as HTMLSelectElement;
     if (!target.matches('[data-visual-preset]')) return;
     const preset = PRESETS.find((item) => item.name === target.value); if (!preset) return;
+    const previous = this.document.artboard;
+    const scaleX = preset.width / previous.width, scaleY = preset.height / previous.height;
+    const scaleFont = Math.min(scaleX, scaleY);
+    this.document.elements.forEach((item) => {
+      item.x = clamp(item.x * scaleX, 0, preset.width - 24);
+      item.y = clamp(item.y * scaleY, 0, preset.height - 24);
+      item.width = clamp(item.width * scaleX, 24, preset.width - item.x);
+      item.height = clamp(item.height * scaleY, 24, preset.height - item.y);
+      item.fontSize = clamp(Math.round(item.fontSize * scaleFont), 8, 96);
+    });
     this.document.artboard = { ...preset }; this.activePreset = preset.name;
-    this.document.elements.forEach((item) => { item.x = clamp(item.x, 0, preset.width - item.width); item.y = clamp(item.y, 0, preset.height - item.height); });
     this.commit();
   }
 
