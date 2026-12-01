@@ -18,7 +18,6 @@ export function mountShell(root: HTMLElement): void {
           <button class="top-action" data-action="import-files">Import files</button>
           <button class="top-action" data-action="command-palette" title="Search commands (Ctrl/⌘+Shift+P)">Commands</button>
           <button class="top-action" data-action="workspace-layouts" title="Save and restore workspace layouts">Workspace</button>
-          <button class="top-action" data-action="extensions" title="Extension permissions and registration">Extensions</button>
           <button class="top-action" data-action="project-setup" title="Configure project type, languages, frameworks, runtimes, and commands">Project Setup</button>
           <button class="top-action" data-action="search-project" title="Search project files">Search</button>
           <button class="icon-button" data-action="undo-file-operation" title="Undo last file or folder operation (Ctrl/⌘+Alt+Shift+U)" aria-label="Undo file operation" disabled>↶</button>
