@@ -64,6 +64,7 @@ export function validateAnimationDocument(value: unknown): value is AnimationDoc
         previous = frame.frame;
       }
     }
+    if (clip.boneTracks !== undefined && !Array.isArray(clip.boneTracks)) return false;
     const boneTrackIds = new Set<string>();
     for (const track of clip.boneTracks ?? []) {
       if (!track || typeof track !== 'object' || typeof track.objectId !== 'string' || !track.objectId || typeof track.boneId !== 'string' || !track.boneId || boneTrackIds.has(`${track.objectId}:${track.boneId}`) || !Array.isArray(track.keyframes)) return false;
