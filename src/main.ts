@@ -12,6 +12,7 @@ import { createBlankProject, createDirectory, createFile, createGameProject, cre
 import { applyTextEdit, createFileVersion, deleteRecoveryDraft, deleteProject as deleteStoredProject, getFile, getFileVersion, getFiles, getProject, getProjectStorageStats, getRecoveryDraft, getFolderHandle, getTextEditHistory, getProjectOperationHistory, clearProjectOperationHistory, listFileVersions, listProjects, putRecoveryDraft } from './core/storage';
 import { searchProject, replaceInProject, type SearchMatch } from './core/search';
 import { BrowserRuntime, checkRuntimeCapabilities, type RuntimeLogMessage, type RuntimeProjectFile } from './runtime/browser-runtime';
+import { BrowserPreviewAdapter, RuntimeManager, WebAssemblyRuntimeAdapter } from './runtime/manager';
 import { commandExecutionNote, defaultProjectConfig, getProjectKindLabel, inferProjectConfig, loadProjectConfig, saveProjectConfig, type ProjectCommand, type ProjectConfig, type ProjectKind, type RuntimeTarget } from './core/project-config';
 
 const rootNode = document.querySelector<HTMLElement>('#app');
@@ -56,6 +57,20 @@ const state: {
   treeNodes: TreeNode[];
   treeRows: VisibleTreeItem[];
 } = { files: [], openTabs: [], workspace: 'code', splitVisible: false, collapsed: new Set(), bottomVisible: true, bottomMode: 'output', treeNodes: [], treeRows: [], sceneSaveTimers: new Map(), gameSaveTimers: new Map(), pendingGameWrites: new Map(), gameRuntimeStarting: false, fileSaveTimers: new Map(), pendingFileWrites: new Map(), pendingSceneWrites: new Map(), draftSaveTimers: new Map(), recoveryWrites: new Map() };
+const runtimeManager = new RuntimeManager();
+runtimeManager.register(new BrowserPreviewAdapter(async (request) => {
+  if (request.action === 'browser-preview') {
+    if (!state.files.some((file) => file.kind === 'file' && /\.html?$/i.test(file.path))) throw new Error('This project has no HTML entry file.');
+    await setWorkspace('code'); closeModal(); openPreviewPane(); void runPreview();
+    return { status: 'started', message: 'Sandboxed browser preview requested.' };
+  }
+  if (request.action === 'game-playtest') {
+    await setWorkspace('game'); closeModal(); await startGameRuntime();
+    return { status: 'started', message: 'Built-in 2D playtest started.' };
+  }
+  throw new Error('Choose a supported browser action before launching this project.');
+}));
+runtimeManager.register(new WebAssemblyRuntimeAdapter());
 
 const codeHost = el<HTMLDivElement>('#code-editor-host');
 const splitCodeHost = el<HTMLDivElement>('#code-editor-split-host');
@@ -1188,21 +1203,10 @@ async function showProjectSetupDialog(): Promise<void> {
 }
 
 async function runProjectCommand(command: ProjectCommand): Promise<void> {
-  if (command.action === 'browser-preview') {
-    closeModal();
-    if (!state.files.some((file) => file.kind === 'file' && /\.html?$/i.test(file.path))) {
-      toast('This project has no HTML entry file. Configure an entry file or add an HTML document.', 'error');
-      return;
-    }
-    await setWorkspace('code');
-    openPreviewPane();
-    void runPreview();
-    return;
-  }
-  if (command.action === 'game-playtest') {
-    closeModal();
-    await setWorkspace('game');
-    await startGameRuntime();
+  if (command.action === 'browser-preview' || command.action === 'game-playtest') {
+    try {
+      await runtimeManager.execute({ target: 'browser', projectId: state.project?.id ?? '', projectName: state.project?.name ?? 'Untitled project', entryFile: state.projectConfig?.entryFile, action: command.action });
+    } catch (error) { toast(error instanceof Error ? error.message : 'The browser runtime could not launch this action.', 'error'); }
     return;
   }
   if (!command.command) { toast('Configure a command first.', 'error'); return; }
