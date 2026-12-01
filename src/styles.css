@@ -615,7 +615,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent-stro
 .animation-toolbar { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 9px; border-bottom: 1px solid #293448; }
 .animation-toolbar > strong { margin-right: auto; color: #aab9d0; font-size: 9px; letter-spacing: .8px; white-space: nowrap; }
 .animation-toolbar label { display: inline-flex; align-items: center; gap: 4px; color: #8190a7; font-size: 9px; white-space: nowrap; }
-.animation-toolbar input { width: 48px; height: 23px; padding: 2px 4px; border: 1px solid #35445b; border-radius: 4px; background: #0f1621; color: #d7e2f4; font: 10px var(--font-mono); }
+.animation-toolbar input, .animation-toolbar select { width: 48px; height: 23px; padding: 2px 4px; border: 1px solid #35445b; border-radius: 4px; background: #0f1621; color: #d7e2f4; font: 10px var(--font-mono); }
+.animation-toolbar select { width: 66px; }
 .animation-toolbar .tool-button { height: 25px; padding: 0 7px; font-size: 9px; }
 .animation-readout { min-width: 90px; color: #a9bbd8; text-align: right; font: 10px var(--font-mono); white-space: nowrap; }
 .animation-scrubber { width: calc(100% - 20px); margin: 5px 10px; accent-color: #9bb9f4; cursor: pointer; }
