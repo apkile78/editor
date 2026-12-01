@@ -1,5 +1,10 @@
 # Editor
 
+## Advanced 3D Viewport (0.16.0)
+
+The 3D Studio viewport now includes camera view presets (perspective and axis-aligned views), focus-selected and frame-all navigation, grid/axes visibility, wireframe display, and reset view controls. The existing Three.js scene format and local project persistence remain in use.
+
+
 ## Universal Workspace and Extensions (0.15.0)
 
 Editor now includes locally saved workspace layout profiles, a searchable command palette (`Ctrl/⌘+Shift+P`), and typed extension registration and lifecycle contracts. Extension manifests declare project read/write, UI panel, command, network, and runtime execution capabilities; activation requires explicit permission grants. This release does **not** install or execute arbitrary external extension packages. Package isolation, reviewed installation, and user-facing per-extension permission management remain future work.
