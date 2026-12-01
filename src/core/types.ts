@@ -93,11 +93,13 @@ export interface ProjectFileHandleRecord {
 export interface SceneObjectRecord {
   id: string;
   name: string;
-  type: 'box' | 'sphere' | 'plane';
+  type: 'box' | 'sphere' | 'plane' | 'mesh';
   position: [number, number, number];
   rotation: [number, number, number];
   scale: [number, number, number];
   color: string;
+  /** Optional editable polygon topology; absent on legacy primitive objects. */
+  meshData?: { vertices: Array<[number, number, number]>; faces: number[][] };
 }
 
 export interface SceneDocument {

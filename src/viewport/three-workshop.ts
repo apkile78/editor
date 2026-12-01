@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import type { SceneDocument, SceneObjectRecord } from '../core/types';
+import { createEditableCube, extrudeMeshFace, moveMeshVertex, toBufferGeometry, validateEditableMesh, type EditableMeshData } from './mesh-model';
 
 export interface SelectionInfo {
   id: string;
@@ -136,6 +137,55 @@ export class ThreeWorkshop {
     this.renderer.setSize(width, height, false);
   }
 
+  private makeEditableGeometry(data: EditableMeshData): THREE.BufferGeometry {
+    const result = toBufferGeometry(data);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(result.positions, 3));
+    geometry.setIndex(result.indices);
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    return geometry;
+  }
+
+  addEditableCube(): void {
+    const data = createEditableCube();
+    const id = crypto.randomUUID();
+    const mesh = new THREE.Mesh(this.makeEditableGeometry(data), new THREE.MeshStandardMaterial({ color: '#7f9ed1', roughness: 0.62, metalness: 0.05 }));
+    this.applyWireframe(mesh);
+    mesh.name = 'Editable Cube';
+    mesh.userData.editorId = id;
+    mesh.userData.editorType = 'mesh';
+    mesh.userData.meshData = data;
+    mesh.position.set(this.objects.size % 3, 0.7, Math.floor(this.objects.size / 3));
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    this.scene.add(mesh); this.objects.set(id, mesh); this.select(mesh); this.emitChange();
+  }
+
+  moveSelectedVertex(index: number, position: [number, number, number]): void {
+    if (!this.selected || this.selected.userData.editorType !== 'mesh') throw new Error('Select an editable mesh first.');
+    const current = this.selected.userData.meshData as EditableMeshData | undefined;
+    if (!current) throw new Error('The selected mesh has no editable topology.');
+    const next = moveMeshVertex(current, index, position);
+    const previous = this.selected.geometry;
+    this.selected.geometry = this.makeEditableGeometry(next);
+    this.selected.userData.meshData = next;
+    previous.dispose();
+    this.emitChange();
+  }
+
+  extrudeSelectedTopFace(distance = 0.5): void {
+    if (!this.selected || this.selected.userData.editorType !== 'mesh') throw new Error('Select an editable mesh first.');
+    const current = this.selected.userData.meshData as EditableMeshData | undefined;
+    if (!current || !validateEditableMesh(current).valid) throw new Error('The selected mesh has invalid topology.');
+    const next = extrudeMeshFace(current, 4, distance);
+    const previous = this.selected.geometry;
+    this.selected.geometry = this.makeEditableGeometry(next);
+    this.selected.userData.meshData = next;
+    previous.dispose();
+    this.emitChange();
+  }
+
   add(type: SceneObjectRecord['type']): void {
     let geometry: THREE.BufferGeometry;
     if (type === 'sphere') geometry = new THREE.SphereGeometry(0.7, 24, 16);
@@ -239,7 +289,8 @@ export class ThreeWorkshop {
     this.objects.clear();
     for (const item of document.objects) {
       let geometry: THREE.BufferGeometry;
-      if (item.type === 'sphere') geometry = new THREE.SphereGeometry(0.7, 24, 16);
+      if (item.meshData) geometry = this.makeEditableGeometry(item.meshData);
+      else if (item.type === 'sphere') geometry = new THREE.SphereGeometry(0.7, 24, 16);
       else if (item.type === 'plane') geometry = new THREE.PlaneGeometry(2, 2);
       else geometry = new THREE.BoxGeometry(1.25, 1.25, 1.25);
       const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: item.color, roughness: 0.62 }));
@@ -269,6 +320,7 @@ export class ThreeWorkshop {
         rotation: [mesh.rotation.x, mesh.rotation.y, mesh.rotation.z],
         scale: [mesh.scale.x, mesh.scale.y, mesh.scale.z],
         color: `#${(mesh.material as THREE.MeshStandardMaterial).color.getHexString()}`,
+        ...(mesh.userData.meshData ? { meshData: mesh.userData.meshData as EditableMeshData } : {}),
       })),
     };
   }

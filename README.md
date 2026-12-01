@@ -1,5 +1,9 @@
 # Editor
 
+## Mesh Modeling (0.17.0)
+
+3D Studio now supports editable polygon-mesh cubes with persisted vertex/face topology, topology validation, direct vertex-coordinate editing, and a first face-extrusion operation. Existing primitive scene objects remain readable; mesh topology is stored as optional scene-object data. This is an initial modeling foundation, not a complete vertex/edge/face selection or professional mesh-editing suite.
+
 ## Advanced 3D Viewport (0.16.0)
 
 The 3D Studio viewport now includes camera view presets (perspective and axis-aligned views), focus-selected and frame-all navigation, grid/axes visibility, wireframe display, and reset view controls. The existing Three.js scene format and local project persistence remain in use.
