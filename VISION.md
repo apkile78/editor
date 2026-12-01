@@ -87,7 +87,7 @@ Local-first means users should retain control of their work. Projects should be 
 
 Editing a project and executing its toolchain are different capabilities. A browser-hosted Editor can directly run suitable browser applications, sandboxed previews, and compatible WebAssembly workloads. It cannot silently turn a GitHub Pages website into a native operating-system shell or install arbitrary desktop toolchains.
 
-The long-term execution model should support several explicit targets:
+The execution foundation now uses a shared adapter contract and runtime registry. Browser capability detection is non-invasive, and the WebAssembly foundation can compile and inspect modules without running guest code. The long-term execution model should support several explicit targets:
 
 1. **Browser runtime:** safe previews and applications that run in the browser.
 2. **WebAssembly runtime:** compatible compilers, interpreters, engines, and tools compiled for the web.
