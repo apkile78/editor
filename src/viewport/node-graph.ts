@@ -285,7 +285,7 @@ export class NodeGraphEditor {
       handle.addEventListener('pointerup', () => {
         if (!this.dragging) return;
         this.dragging = undefined;
-        this.onChange(structuredClone(this.graph));
+        this.commit();
       });
     });
   }
