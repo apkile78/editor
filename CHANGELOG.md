@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.19.0 — Animation and Rigging Foundations
+
+- Added a versioned, validated animation document with reusable clip metadata and transform tracks.
+- Added position, rotation, and scale keyframes for selected 3D objects, including key replacement at the current frame.
+- Added step, linear, and smooth interpolation with deterministic frame sampling.
+- Added a 3D timeline with play/pause, start/end, scrubbing, frame-rate and duration controls, and keyframe summaries.
+- Persisted animation data as optional scene metadata so legacy scenes without animation remain compatible.
+- Updated package/app version, documentation, roadmap, and service-worker cache key.
+- Scoped this release to object-transform animation; skeletal rigs, skinning, and bone constraints remain future work.
+
 ## 0.18.0 — Materials and Node Editor
 
 - Added a versioned material graph model with PBR Surface and Material Output nodes and an explicit surface connection.
