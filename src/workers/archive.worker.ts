@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 
 type ArchiveInput =
-  | { id: number; action: 'import'; file: File }
+  | { id: number; action: 'import'; file: File; limits?: { maxEntries?: number; maxTotalBytes?: number; maxEntryBytes?: number; maxCompressionRatio?: number } }
   | { id: number; action: 'export'; files: Array<{ path: string; kind: 'file' | 'directory'; content: string | Blob }> };
 
 type ArchiveOutput =
@@ -21,7 +21,12 @@ workerScope.onmessage = async (event) => {
       if (request.file.size > 256 * 1024 * 1024) throw new Error('ZIP files are limited to 256 MiB.');
       const zip = await JSZip.loadAsync(request.file, { checkCRC32: true });
       const archiveEntries = Object.values(zip.files);
-      if (archiveEntries.length > 10_000) throw new Error('ZIP contains more than 10,000 entries.');
+      const limits = request.limits ?? {};
+      const maxEntries = Math.min(10_000, limits.maxEntries ?? 10_000);
+      const maxTotalBytes = Math.min(512 * 1024 * 1024, limits.maxTotalBytes ?? 512 * 1024 * 1024);
+      const maxEntryBytes = Math.min(128 * 1024 * 1024, limits.maxEntryBytes ?? 128 * 1024 * 1024);
+      const maxCompressionRatio = Math.min(200, limits.maxCompressionRatio ?? 200);
+      if (archiveEntries.length > maxEntries) throw new Error('ZIP contains more than ' + maxEntries + ' entries.');
       const entries: Array<{ path: string; directory: boolean; content?: Blob }> = [];
       const paths = new Map<string, 'file' | 'directory'>();
       let totalUncompressed = 0;
@@ -40,12 +45,12 @@ workerScope.onmessage = async (event) => {
         const compressed = metadata?.compressedSize;
         const uncompressed = metadata?.uncompressedSize;
         if (!entry.dir && typeof uncompressed === 'number' && Number.isFinite(uncompressed)) {
-          if (uncompressed > 128 * 1024 * 1024) throw new Error('A ZIP entry exceeds the 128 MiB safety limit: ' + path);
+          if (uncompressed > maxEntryBytes) throw new Error('A ZIP entry exceeds the 128 MiB safety limit: ' + path);
           totalUncompressed += uncompressed;
-          if (totalUncompressed > 512 * 1024 * 1024) throw new Error('ZIP exceeds the 512 MiB uncompressed safety limit.');
+          if (totalUncompressed > maxTotalBytes) throw new Error('ZIP exceeds the 512 MiB uncompressed safety limit.');
           if (typeof compressed === 'number' && Number.isFinite(compressed)) {
             if (compressed === 0 && uncompressed > 0) throw new Error('ZIP contains an invalid compressed entry.');
-            if (compressed > 0 && uncompressed / compressed > 200) throw new Error('ZIP compression ratio exceeds the safety limit: ' + path);
+            if (compressed > 0 && uncompressed / compressed > maxCompressionRatio) throw new Error('ZIP compression ratio exceeds the safety limit: ' + path);
           }
         }
         if (entry.dir) entries.push({ path, directory: true });
