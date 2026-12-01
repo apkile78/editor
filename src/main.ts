@@ -1568,9 +1568,20 @@ function renderAnimationTimeline(): void {
   if (play) play.textContent = state.playing ? 'Ⅱ Pause' : '▶ Play';
   const interpolation = document.querySelector<HTMLSelectElement>('#animation-interpolation');
   if (interpolation && document.activeElement !== interpolation) interpolation.value = state.interpolation;
-  if (summary) summary.textContent = state.keyframes
-    ? `${state.tracks} transform tracks · ${state.keyframes} keyframes · frames: ${state.markers.join(', ')}`
-    : 'No keyframes yet. Select an object, set its transform, then choose Add Keyframes.';
+  if (summary) {
+    const markerSignature = `${state.tracks}:${state.keyframes}:${state.markers.join(',')}`;
+    if (summary.dataset.markerSignature !== markerSignature) {
+      summary.dataset.markerSignature = markerSignature;
+      summary.innerHTML = state.keyframes
+        ? `<span>${state.tracks} transform tracks · ${state.keyframes} keyframes</span>${state.markers.map((frame) => `<button type="button" class="animation-marker" data-animation-frame="${frame}" aria-label="Go to frame ${frame}">◆ ${frame}</button>`).join('')}`
+        : 'No keyframes yet. Select an object, set its transform, then choose Add Keyframes.';
+      summary.querySelectorAll<HTMLButtonElement>('[data-animation-frame]').forEach((button) => button.addEventListener('click', () => {
+        scene.setPlayback(false);
+        scene.setAnimationFrame(Number(button.dataset.animationFrame));
+        renderAnimationTimeline();
+      }));
+    }
+  }
 }
 
 function bindAnimationTimeline(): void {
