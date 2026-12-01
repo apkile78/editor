@@ -106,6 +106,8 @@ export class BrowserPreviewAdapter implements RuntimeAdapter {
  * not instantiate guest code or invoke exports until a permissioned host API
  * and explicit execution flow have been designed.
  */
+const MAX_WASM_MODULE_BYTES = 64 * 1024 * 1024;
+
 export class WebAssemblyRuntimeAdapter implements RuntimeAdapter {
   readonly target = 'wasm' as const;
 
@@ -125,6 +127,9 @@ export class WebAssemblyRuntimeAdapter implements RuntimeAdapter {
     if (request.target !== this.target) throw new Error('The WebAssembly adapter received a mismatched execution target.');
     if (!request.wasmBytes?.byteLength) {
       throw new Error('Select a .wasm module before requesting WebAssembly preparation.');
+    }
+    if (request.wasmBytes.byteLength > MAX_WASM_MODULE_BYTES) {
+      throw new Error('This WebAssembly foundation limits module input to 64 MiB.');
     }
     const module = await WebAssembly.compile(request.wasmBytes as BufferSource);
     const imports = WebAssembly.Module.imports(module).map((item) => item.module + '.' + item.name + ' (' + item.kind + ')');
