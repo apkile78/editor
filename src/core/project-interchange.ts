@@ -9,13 +9,51 @@ const MAX_FILE_BYTES = 128 * 1024 * 1024;
 
 export interface ProjectArchiveManifest {
   format: typeof PROJECT_ARCHIVE_FORMAT;
-  version: typeof PROJECT_ARCHIVE_VERSION;
+  version: number;
   appVersion: string;
   projectName: string;
   exportedAt: string;
   files: Array<{ path: string; kind: 'file' | 'directory'; size: number; mimeType?: string; sha256?: string }>;
   requiredCapabilities: string[];
   extensions: Array<{ id: string; version: string }>;
+}
+
+export type ProjectArchiveMigration = (manifest: Record<string, unknown>) => Record<string, unknown>;
+const archiveMigrations = new Map<number, { to: number; migrate: ProjectArchiveMigration }>();
+
+/** Register one explicit, adjacent archive-format migration. Duplicate or skipped versions are rejected. */
+export function registerProjectArchiveMigration(fromVersion: number, toVersion: number, migrate: ProjectArchiveMigration): void {
+  if (!Number.isInteger(fromVersion) || !Number.isInteger(toVersion) || toVersion !== fromVersion + 1 || typeof migrate !== 'function') {
+    throw new Error('Project archive migrations must advance exactly one integer version.');
+  }
+  if (archiveMigrations.has(fromVersion)) throw new Error('A project archive migration is already registered for version ' + fromVersion + '.');
+  archiveMigrations.set(fromVersion, { to: toVersion, migrate });
+}
+
+registerProjectArchiveMigration(0, 1, (legacy) => ({
+  format: PROJECT_ARCHIVE_FORMAT,
+  version: 1,
+  appVersion: typeof legacy.appVersion === 'string' ? legacy.appVersion : 'legacy',
+  projectName: typeof legacy.projectName === 'string' ? legacy.projectName : typeof legacy.name === 'string' ? legacy.name : 'Imported project',
+  exportedAt: typeof legacy.exportedAt === 'string' ? legacy.exportedAt : new Date(0).toISOString(),
+  files: Array.isArray(legacy.files) ? legacy.files : Array.isArray(legacy.entries) ? legacy.entries : [],
+  requiredCapabilities: Array.isArray(legacy.requiredCapabilities) ? legacy.requiredCapabilities : [],
+  extensions: Array.isArray(legacy.extensions) ? legacy.extensions : [],
+}));
+
+function migrateProjectArchiveManifest(input: unknown): Record<string, unknown> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Project archive manifest is malformed.');
+  let current = { ...(input as Record<string, unknown>) };
+  const initialVersion = current.version;
+  if (!Number.isInteger(initialVersion) || (initialVersion as number) < 0) throw new Error('Project archive manifest has an invalid version.');
+  if ((initialVersion as number) > PROJECT_ARCHIVE_VERSION) throw new Error('This project uses a newer archive format. Update Editor before importing it.');
+  while ((current.version as number) < PROJECT_ARCHIVE_VERSION) {
+    const migration = archiveMigrations.get(current.version as number);
+    if (!migration) throw new Error('No safe migration is registered for project archive format v' + String(current.version) + '.');
+    current = migration.migrate(current);
+    if (current.version !== migration.to) throw new Error('A project archive migration returned an invalid version.');
+  }
+  return current;
 }
 
 export interface ValidatedProjectArchive {
@@ -103,10 +141,9 @@ export async function validateProjectArchiveEntries(entries: ImportedArchiveEntr
   try { raw = JSON.parse(await manifestEntry.content.text()); }
   catch { throw new Error('Project archive manifest is not valid JSON.'); }
   if (!raw || typeof raw !== 'object') throw new Error('Project archive manifest is malformed.');
-  const manifest = raw as Partial<ProjectArchiveManifest>;
-  if (manifest.format !== PROJECT_ARCHIVE_FORMAT || !Number.isInteger(manifest.version)) throw new Error('This ZIP is not a supported Editor project archive.');
-  if ((manifest.version ?? 0) > PROJECT_ARCHIVE_VERSION) throw new Error('This project uses a newer archive format. Update Editor before importing it.');
-  if (manifest.version !== PROJECT_ARCHIVE_VERSION) throw new Error('No safe migration is registered for this project archive format.');
+  const migrated = migrateProjectArchiveManifest(raw);
+  const manifest = migrated as unknown as Partial<ProjectArchiveManifest>;
+  if (manifest.format !== PROJECT_ARCHIVE_FORMAT || manifest.version !== PROJECT_ARCHIVE_VERSION) throw new Error('This ZIP is not a supported Editor project archive.');
   if (typeof manifest.projectName !== 'string' || !Array.isArray(manifest.files) || manifest.files.length > MAX_ENTRIES) throw new Error('Project archive manifest is incomplete.');
   const expected = new Map<string, ProjectArchiveManifest['files'][number]>();
   for (const item of manifest.files) {
