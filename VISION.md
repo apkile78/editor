@@ -127,6 +127,7 @@ The roadmap is directional, not a rigid promise or a requirement to finish each 
 | Materials and node editor (0.18.0) | Validated PBR material graph, live material controls, and saved node connections | Materials become project data and are editable through a small graph-based workflow; arbitrary shader authoring and free-form graph editing remain future work. |
 | Animation and rigging foundations (0.19.0) | Validated transform tracks, keyframes, timeline playback, scrubbing, and interpolation | 3D objects can be animated through project-persisted clips; skeletal rigs, skinning, and bone constraints remain subsequent work. |
 | Skeletal rigging foundations (0.20.0) | Three-bone starter rigs, normalized skin weights, pose editing, and bone animation tracks | Meshes can deform through a basic hierarchical skeleton; weight painting, arbitrary rig editing, IK, and constraints remain future work. |
+| Advanced game runtime (0.21.0) | Non-blocking trigger volumes, overlap detection, collision enter/exit script hooks, and runtime overlap queries | 2D game scenes can react to pickups, hazards, checkpoints, and interaction zones without coupling trigger detection to blocking physics. |
 | 3D foundations | Advanced viewport and scene model | More capable scene navigation, organization, transforms, and reusable scene data. |
 | Modeling | Mesh editing and modeling tools | Build and edit 3D assets directly where browser capabilities permit. |
 | Materials | Materials and node editor | Author materials, shaders, and connected visual graphs. |
