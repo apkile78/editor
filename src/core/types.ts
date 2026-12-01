@@ -1,4 +1,4 @@
-export type WorkspaceId = 'code' | 'assets' | 'visual' | 'game' | 'model3d';
+export type WorkspaceId = 'code' | 'assets' | 'visual' | 'nodes' | 'game' | 'model3d';
 
 export interface ProjectRecord {
   id: string;
