@@ -76,15 +76,15 @@ export function validateNodeGraph(value: unknown): NodeGraphDocument | undefined
   const definitions = new Map(GRAPH_NODE_DEFINITIONS.map((definition) => [definition.type, definition]));
   const ids = new Set<string>();
   for (const node of graph.nodes) {
-    if (!node || typeof node.id !== 'string' || !node.id || ids.has(node.id) || !definitions.has(node.type)) return undefined;
-    if (!Number.isFinite(node.x) || !Number.isFinite(node.y) || !node.values || typeof node.values !== 'object' || Array.isArray(node.values)) return undefined;
+    if (!node || typeof node.id !== 'string' || !node.id || node.id.length > 128 || ids.has(node.id) || !definitions.has(node.type)) return undefined;
+    if (!Number.isFinite(node.x) || !Number.isFinite(node.y) || Math.abs(node.x) > 100000 || Math.abs(node.y) > 100000 || !node.values || typeof node.values !== 'object' || Array.isArray(node.values)) return undefined;
     ids.add(node.id);
   }
   const byId = new Map(graph.nodes.map((node) => [node.id, node]));
   const linkIds = new Set<string>();
   const occupiedInputs = new Set<string>();
   for (const link of graph.links) {
-    if (!link || typeof link.id !== 'string' || !link.id || linkIds.has(link.id)) return undefined;
+    if (!link || typeof link.id !== 'string' || !link.id || link.id.length > 128 || linkIds.has(link.id)) return undefined;
     linkIds.add(link.id);
     const source = byId.get(link.fromNode);
     const target = byId.get(link.toNode);
@@ -182,6 +182,7 @@ export class NodeGraphEditor {
   }
 
   private addNode(type: string): void {
+    if (this.graph.nodes.length >= 500) { window.alert('This graph has reached the 500-node limit.'); return; }
     const definition = this.definitions.get(type);
     if (!definition) return;
     const id = `node-${crypto.randomUUID()}`;
@@ -292,11 +293,12 @@ export class NodeGraphEditor {
   private renderNode(node: GraphNodeRecord): string {
     const definition = this.definitions.get(node.type)!;
     const selected = node.id === this.selectedId;
-    const inputs = definition.inputs.map((port) => `<button type="button" class="graph-port input-port" data-port="${port.id}" data-node-node="${node.id}" data-direction="input" title="${port.label}: ${port.type}"><i></i><span>${port.label}</span></button>`).join('');
-    const outputs = definition.outputs.map((port) => `<button type="button" class="graph-port output-port" data-port="${port.id}" data-node-node="${node.id}" data-direction="output" title="${port.label}: ${port.type}"><span>${port.label}</span><i></i></button>`).join('');
+    const safeId = escapeHtml(node.id);
+    const inputs = definition.inputs.map((port) => `<button type="button" class="graph-port input-port" data-port="${port.id}" data-node-node="${safeId}" data-direction="input" title="${port.label}: ${port.type}"><i></i><span>${port.label}</span></button>`).join('');
+    const outputs = definition.outputs.map((port) => `<button type="button" class="graph-port output-port" data-port="${port.id}" data-node-node="${safeId}" data-direction="output" title="${port.label}: ${port.type}"><span>${port.label}</span><i></i></button>`).join('');
     const editor = node.type === 'math.constant' ? `<label class="graph-value-editor">Value<input type="number" step="any" data-node-value data-node-id="${node.id}" value="${finiteNumber(node.values.value, 0)}"></label>` : '';
-    return `<article class="graph-node ${selected ? 'selected' : ''}" data-node-card="${node.id}" style="left:${node.x}px;top:${node.y}px">
-      <header class="graph-node-header" data-node-drag="${node.id}"><span>${definition.category}</span><button type="button" data-node-select="${node.id}" aria-label="Select ${definition.label} node">${definition.label}</button></header>
+    return `<article class="graph-node ${selected ? 'selected' : ''}" data-node-card="${safeId}" style="left:${node.x}px;top:${node.y}px">
+      <header class="graph-node-header" data-node-drag="${safeId}"><span>${definition.category}</span><button type="button" data-node-select="${safeId}" aria-label="Select ${definition.label} node">${definition.label}</button></header>
       ${editor}<div class="graph-node-ports"><div class="graph-node-inputs">${inputs}</div><div class="graph-node-outputs">${outputs}</div></div>
     </article>`;
   }
@@ -305,8 +307,14 @@ export class NodeGraphEditor {
     const source = this.graph.nodes.find((node) => node.id === link.fromNode);
     const target = this.graph.nodes.find((node) => node.id === link.toNode);
     if (!source || !target) return '';
-    const sx = source.x + 210; const sy = source.y + 82;
-    const tx = target.x; const ty = target.y + 82;
+    const sourceDefinition = this.definitions.get(source.type)!;
+    const targetDefinition = this.definitions.get(target.type)!;
+    const sourceIndex = sourceDefinition.outputs.findIndex((port) => port.id === link.fromPort);
+    const targetIndex = targetDefinition.inputs.findIndex((port) => port.id === link.toPort);
+    const sourceOffset = 34 + (source.type === 'math.constant' ? 42 : 0) + 17 + Math.max(0, sourceIndex) * 26;
+    const targetOffset = 34 + (target.type === 'math.constant' ? 42 : 0) + 17 + Math.max(0, targetIndex) * 26;
+    const sx = source.x + 220; const sy = source.y + sourceOffset;
+    const tx = target.x; const ty = target.y + targetOffset;
     const bend = Math.max(45, Math.abs(tx - sx) * 0.45);
     return `<path d="M ${sx} ${sy} C ${sx + bend} ${sy}, ${tx - bend} ${ty}, ${tx} ${ty}" />`;
   }
