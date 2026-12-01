@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.23.0 — Visual Programming & Node Graphs
+
+- Added a reusable, versioned node-graph document model and explicit typed node-definition registry.
+- Added Number, Add, Multiply, Clamp, and Output nodes with deterministic topological evaluation.
+- Added a dedicated Node Studio workspace with draggable nodes, typed port connections, selection, deletion, and live output inspection.
+- Added graph validation for unique identifiers, valid port references, type compatibility, single-input links, and cycle rejection.
+- Persisted graphs in project files at `graphs/main.graph.json` with JSON import/export.
+- Kept graph execution declarative and registry-based; no arbitrary code evaluation or dynamic script execution.
+- Updated workspace metadata, package/app version, documentation, product vision, and service-worker cache key.
+- Scoped this release as a reusable data-flow foundation; execution-flow graphs, domain-specific integrations, custom extension nodes, and collaborative editing remain future work.
+
+
 ## 0.22.0 — Visual Design & UI Construction
 
 - Replaced the Visual Studio placeholder with a project-persisted interface design canvas.

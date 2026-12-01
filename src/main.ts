@@ -6,6 +6,7 @@ import { AssetBrowser } from './ui/asset-browser';
 import { ThreeWorkshop, type SelectionInfo } from './viewport/three-workshop';
 import { GameStudio } from './viewport/game-studio';
 import { VisualStudio, createDefaultVisualDesign, validateVisualDesign, type VisualDesignDocument } from './viewport/visual-studio';
+import { NodeGraphEditor, createDefaultNodeGraph, validateNodeGraph, type NodeGraphDocument } from './viewport/node-graph';
 import { GameRuntime, collectGameRuntimeAssets } from './viewport/game-runtime';
 import type { GameSceneDocument, ProjectFileRecord, ProjectRecord, SceneDocument, SceneObjectRecord, TreeNode, WorkspaceId } from './core/types';
 import { GAME_SCENE_FILE_PATH, SCENE_FILE_PATH } from './core/types';
@@ -47,6 +48,7 @@ const state: {
   assetRegistry?: AssetRegistry;
   assetBrowser?: AssetBrowser;
   visualStudio?: VisualStudio;
+  nodeGraphStudio?: NodeGraphEditor;
   sceneSaveTimers: Map<string, number>;
   fileSaveTimers: Map<string, number>;
   pendingFileWrites: Map<string, { projectId: string; path: string; content: string; previousContent?: string }>;
@@ -90,6 +92,10 @@ const assetSurface = el<HTMLElement>('#asset-surface');
 const codeSurface = el<HTMLElement>('#code-surface');
 const comingSoon = el<HTMLElement>('#coming-soon');
 const visualStudioHost = el<HTMLElement>('#visual-studio-host');
+const nodeGraphSurface = el<HTMLElement>('#node-graph-surface');
+const nodeGraphHost = el<HTMLElement>('#node-graph-host');
+let nodeGraphSaveTimer = 0;
+let pendingNodeGraphSave: { projectId: string; document: NodeGraphDocument } | undefined;
 let visualSaveTimer = 0;
 let pendingVisualSave: { projectId: string; document: VisualDesignDocument } | undefined;
 const inspectorContent = el<HTMLElement>('#inspector-content');
@@ -127,6 +133,24 @@ function toast(message: string, tone: 'normal' | 'error' = 'normal'): void {
 }
 
 function setStatus(message: string): void { el('#status-message').textContent = message; }
+function queueNodeGraphSave(projectId: string, document: NodeGraphDocument): void {
+  if (pendingNodeGraphSave && pendingNodeGraphSave.projectId !== projectId) void flushNodeGraphSave(pendingNodeGraphSave.projectId);
+  pendingNodeGraphSave = { projectId, document: structuredClone(document) };
+  window.clearTimeout(nodeGraphSaveTimer);
+  nodeGraphSaveTimer = window.setTimeout(() => { void flushNodeGraphSave(projectId); }, 300);
+}
+
+async function flushNodeGraphSave(projectId: string): Promise<void> {
+  window.clearTimeout(nodeGraphSaveTimer);
+  if (!pendingNodeGraphSave || pendingNodeGraphSave.projectId !== projectId) return;
+  const pending = pendingNodeGraphSave;
+  pendingNodeGraphSave = undefined;
+  const existing = await getFile(projectId, 'graphs/main.graph.json');
+  await saveTextFile(projectId, 'graphs/main.graph.json', JSON.stringify(pending.document, null, 2));
+  if (!existing && state.project?.id === projectId) await refreshProject();
+  if (state.project?.id === projectId) setStatus('Node graph saved');
+}
+
 function queueVisualSave(projectId: string, document: VisualDesignDocument): void {
   pendingVisualSave = { projectId, document: structuredClone(document) };
   window.clearTimeout(visualSaveTimer);
@@ -1004,6 +1028,9 @@ async function switchProject(project: ProjectRecord): Promise<void> {
   state.assetBrowser = undefined;
   state.visualStudio?.dispose();
   state.visualStudio = undefined;
+  state.nodeGraphStudio?.dispose();
+  state.nodeGraphStudio = undefined;
+  nodeGraphHost.replaceChildren();
   visualStudioHost.replaceChildren();
   state.project = project;
   state.assetRegistry = new AssetRegistry(project.id);
@@ -1921,6 +1948,7 @@ async function setWorkspace(workspace: WorkspaceId): Promise<void> {
   persistLayoutSizes();
   document.querySelector('.app-body')?.classList.toggle('game-mode', workspace === 'game');
   document.querySelector('.app-body')?.classList.toggle('visual-mode', workspace === 'visual');
+  document.querySelector('.app-body')?.classList.toggle('node-graph-mode', workspace === 'nodes');
   document.querySelectorAll<HTMLButtonElement>('.workspace-button').forEach((button) => button.classList.toggle('active', button.dataset.workspace === workspace));
   document.querySelectorAll<HTMLButtonElement>('.activity-button[data-workspace]').forEach((button) => button.classList.toggle('selected', button.dataset.workspace === workspace));
   codeSurface.classList.toggle('hidden', workspace !== 'code');
@@ -1928,6 +1956,7 @@ async function setWorkspace(workspace: WorkspaceId): Promise<void> {
   gameSurface.classList.toggle('hidden', workspace !== 'game');
   assetSurface.classList.toggle('hidden', workspace !== 'assets');
   comingSoon.classList.toggle('hidden', workspace !== 'visual');
+  nodeGraphSurface.classList.toggle('hidden', workspace !== 'nodes');
   previewSurface.classList.toggle('hidden', workspace !== 'code' || !previewIsOpen);
   workContent.classList.toggle('preview-open', workspace === 'code' && previewIsOpen);
   state.scene?.setActive(workspace === 'model3d');
@@ -2047,6 +2076,35 @@ async function setWorkspace(workspace: WorkspaceId): Promise<void> {
     tools.innerHTML = '<button class="tool-button" data-action="import-files">＋ Import Assets</button><button class="tool-button" data-action="refresh-assets">↻ Refresh</button>';
     if (state.assetBrowser) await state.assetBrowser.refresh(state.files);
     inspectorContent.innerHTML = '<div class="inspector-empty"><div class="inspector-cube">◈</div><strong>Shared Asset Library</strong><span>Assets are stored with the project and are available to Code Studio, Game Studio, Visual Studio, and 3D Workshop.</span></div>';
+  } else if (workspace === 'nodes') {
+    el('#active-breadcrumb').textContent = state.project ? `${state.project.name} / Node Studio` : 'Node Studio';
+    tools.innerHTML = '<span class="workspace-hint">Typed data-flow graph · project-local JSON</span>';
+    if (!state.project) {
+      nodeGraphHost.innerHTML = '<div class="scene-fallback">Create or open a project to build a visual graph.</div>';
+      inspectorContent.innerHTML = '<div class="inspector-empty"><div class="inspector-cube">⌘</div><strong>Node Studio</strong><span>Open a project to create reusable visual data-flow graphs.</span></div>';
+      return;
+    }
+    if (!state.nodeGraphStudio) {
+      const projectId = state.project.id;
+      nodeGraphHost.innerHTML = '<div class="scene-fallback">Loading project graph…</div>';
+      try {
+        const stored = await getFile(projectId, 'graphs/main.graph.json');
+        let graph = createDefaultNodeGraph();
+        if (stored && typeof stored.content === 'string') {
+          try {
+            const parsed = validateNodeGraph(JSON.parse(stored.content));
+            if (parsed) graph = parsed;
+            else toast('The saved graph failed validation. A starter graph was opened instead.', 'error');
+          } catch { toast('The saved graph could not be parsed. A starter graph was opened instead.', 'error'); }
+        }
+        if (state.project?.id !== projectId || state.workspace !== 'nodes' || state.nodeGraphStudio) return;
+        state.nodeGraphStudio = new NodeGraphEditor(nodeGraphHost, graph, (next) => queueNodeGraphSave(projectId, next));
+      } catch (error) {
+        nodeGraphHost.innerHTML = '<div class="scene-fallback">The node graph workspace could not be opened.</div>';
+        toast(error instanceof Error ? error.message : 'Could not open Node Studio.', 'error');
+      }
+    }
+    inspectorContent.innerHTML = '<div class="inspector-empty"><div class="inspector-cube">⌘</div><strong>Graph Inspector</strong><span>Select nodes, connect typed ports, and inspect evaluated outputs in the graph workspace.</span></div>';
   } else if (workspace === 'visual') {
     el('#active-breadcrumb').textContent = state.project ? `${state.project.name} / Visual Studio` : 'Visual Studio';
     tools.innerHTML = '';

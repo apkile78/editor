@@ -1,10 +1,10 @@
 /** Versioned, local-only workspace preferences and typed extension contracts. */
-export type WorkspaceKey = 'code' | 'assets' | 'visual' | 'game' | 'model3d';
+export type WorkspaceKey = 'code' | 'assets' | 'visual' | 'nodes' | 'game' | 'model3d';
 export interface WorkspaceLayoutSnapshot { version: 1; activeWorkspace: WorkspaceKey; sidebarWidth: number; inspectorWidth: number; bottomHeight: number; bottomVisible: boolean; updatedAt: number; }
 export interface WorkspaceLayoutProfile { name: string; snapshot: WorkspaceLayoutSnapshot; }
 interface WorkspaceStoreDocument { version: 1; current?: WorkspaceLayoutSnapshot; profiles: WorkspaceLayoutProfile[]; }
 const STORAGE_KEY = 'editor-workspace-v2';
-const WORKSPACES = new Set<WorkspaceKey>(['code','assets','visual','game','model3d']);
+const WORKSPACES = new Set<WorkspaceKey>(['code','assets','visual','nodes','game','model3d']);
 function validSnapshot(value: unknown): value is WorkspaceLayoutSnapshot {
  if (!value || typeof value !== 'object') return false; const v=value as Partial<WorkspaceLayoutSnapshot>;
  return v.version===1 && typeof v.activeWorkspace==='string' && WORKSPACES.has(v.activeWorkspace as WorkspaceKey) && Number.isFinite(v.sidebarWidth) && Number.isFinite(v.inspectorWidth) && Number.isFinite(v.bottomHeight) && typeof v.bottomVisible==='boolean' && Number.isFinite(v.updatedAt);
