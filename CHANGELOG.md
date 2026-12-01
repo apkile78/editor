@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.24.0 — Advanced Asset & Resource Management
+
+- Added a versioned, validated project-local asset library sidecar at `.editor/asset-library.json`.
+- Added editable tags, descriptions, and favorite state for individual assets.
+- Added named asset collections with collection filtering and membership management.
+- Extended asset search to include tags and descriptions.
+- Added conservative project-local dependency reference discovery for JSON documents and common source/markup patterns, with navigation to related files.
+- Kept original asset files intact; library metadata is separate and portable with the project.
+- Excluded the library sidecar from the user-facing asset catalog.
+- Updated package/app version, lockfile, README, product vision, and service-worker cache key.
+- Dependency discovery is intentionally heuristic and does not claim complete language/compiler-level coverage.
+
+
 ## 0.23.0 — Visual Programming & Node Graphs
 
 - Added a reusable, versioned node-graph document model and explicit typed node-definition registry.
