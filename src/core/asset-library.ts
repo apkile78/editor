@@ -107,7 +107,7 @@ export function scanAssetDependencies(files: ProjectFileRecord[]): AssetDependen
     dependencies.push({ sourcePath, targetPath, kind });
   };
   for (const file of files) {
-    if (file.kind !== 'file' || typeof file.content !== 'string' || file.content.length > 2_000_000) continue;
+    if (file.kind !== 'file' || file.path === '.editor/asset-library.json' || typeof file.content !== 'string' || file.content.length > 2_000_000) continue;
     const ext = file.path.split('.').pop()?.toLowerCase() ?? '';
     if (['json', 'scene', 'tscn', 'tres'].includes(ext)) {
       try {
@@ -123,6 +123,8 @@ export function scanAssetDependencies(files: ProjectFileRecord[]): AssetDependen
     }
     const pattern = /(?:\b(?:src|href|assetPath|texture|font|model|audio|video|url)\s*[:=]\s*['"]([^'"]+)['"]|\bimport\s*(?:[^'"]*?from\s*)?['"]([^'"]+)['"])/g;
     for (const match of file.content.matchAll(pattern)) add(file.path, match[1] ?? match[2] ?? '', match[2] ? 'module-import' : 'url-reference');
+    const cssUrl = /\\burl\\(\\s*['\"]?([^'\")]+)['\"]?\\s*\\)/g;
+    for (const match of file.content.matchAll(cssUrl)) add(file.path, match[1].trim(), 'url-reference');
   }
   return dependencies;
 }
