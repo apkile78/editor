@@ -769,3 +769,17 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent-stro
   .node-add-menu { max-width: 100%; }
   .node-toolbar-actions { width: 100%; }
 }
+
+/* Asset library metadata, collections, and dependency references */
+.asset-library-toolbar .asset-filter { width: 132px; min-width: 92px; }
+.asset-library-metadata,.asset-dependency-list { display: flex; flex-direction: column; gap: 9px; padding: 12px; border-top: 1px solid var(--border); }
+.asset-library-metadata > strong,.asset-dependency-list > strong { color: #9eacc1; font-size: 9px; letter-spacing: 1px; }
+.asset-library-metadata label { display: flex; flex-direction: column; gap: 5px; color: #9eacc1; font-size: 10px; }
+.asset-library-metadata input:not([type="checkbox"]),.asset-library-metadata textarea,.asset-library-metadata select { width: 100%; min-width: 0; padding: 7px 8px; border: 1px solid #30394a; border-radius: 5px; background: #111722; color: #dce5f4; font: inherit; font-size: 11px; }
+.asset-library-metadata textarea { resize: vertical; }
+.asset-library-metadata .asset-favorite-toggle { flex-direction: row; align-items: center; gap: 8px; }
+.asset-library-metadata button:disabled { opacity: .45; cursor: not-allowed; }
+.asset-dependency-list > span,.asset-dependency-list small { color: #8d9bb0; font-size: 10px; }
+.asset-dependency-list button { overflow: hidden; padding: 5px 7px; border: 1px solid #30394a; border-radius: 4px; background: #171f2c; color: #a9c2ed; font: inherit; font-size: 10px; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.asset-dependency-list button:hover { border-color: #7f9fd6; }
+@media (max-width: 900px) { .asset-library-toolbar { flex-wrap: wrap; } .asset-library-toolbar .asset-search { min-width: 140px; } }

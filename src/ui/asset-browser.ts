@@ -1,4 +1,5 @@
 import { AssetRegistry, type AssetCategory, type AssetDescriptor } from '../core/asset-registry';
+import { createAssetLibrary, getAssetMetadata, scanAssetDependencies, updateAssetMetadata, validateAssetLibrary, type AssetLibraryDocument } from '../core/asset-library';
 import type { ProjectFileRecord } from '../core/types';
 import { AssetModelPreview } from '../viewport/asset-model-preview';
 
@@ -10,6 +11,8 @@ export interface AssetBrowserActions {
   revealFile(path: string): void;
   renameFile(path: string): Promise<void>;
   deleteFile(path: string): Promise<void>;
+  loadLibrary(): Promise<unknown | undefined>;
+  saveLibrary(document: AssetLibraryDocument): Promise<void>;
 }
 
 function html(value: string): string {
@@ -55,6 +58,10 @@ export class AssetBrowser {
   private readonly count: HTMLElement;
   private readonly grid: HTMLElement;
   private readonly detail: HTMLElement;
+  private readonly collectionFilter: HTMLSelectElement;
+  private library = createAssetLibrary();
+  private libraryLoaded = false;
+  private dependencies: ReturnType<typeof scanAssetDependencies> = [];
   private selectedPath?: string;
   private filterValue: AssetFilter = 'all';
   private query = '';
@@ -75,6 +82,12 @@ export class AssetBrowser {
     this.count = host.querySelector<HTMLElement>('#asset-count')!;
     this.grid = host.querySelector<HTMLElement>('#asset-grid')!;
     this.detail = host.querySelector<HTMLElement>('#asset-detail')!;
+    this.collectionFilter = host.querySelector<HTMLSelectElement>('#asset-collection-filter')!;
+    this.collectionFilter.addEventListener('change', () => this.renderGrid(), { signal: this.eventController.signal });
+    host.querySelector<HTMLElement>('.asset-library-toolbar')?.addEventListener('click', (event) => {
+      const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-asset-library-action]');
+      if (button?.dataset.assetLibraryAction === 'create-collection') this.createCollection();
+    }, { signal: this.eventController.signal });
     this.query = this.search.value.trim().toLowerCase();
     this.filterValue = (this.filter.value || 'all') as AssetFilter;
     this.search.addEventListener('input', () => { this.query = this.search.value.trim().toLowerCase(); this.renderGrid(); }, { signal: this.eventController.signal });
@@ -92,7 +105,16 @@ export class AssetBrowser {
     if (this.disposed) return;
     await this.registry.refresh(files);
     if (this.disposed) return;
+    if (!this.libraryLoaded) {
+      this.library = validateAssetLibrary(await this.actions.loadLibrary());
+      this.libraryLoaded = true;
+    }
     const entries = this.registry.list();
+    const available = new Set(entries.map((item) => item.path));
+    this.library.collections = this.library.collections.map((collection) => ({ ...collection, paths: collection.paths.filter((path) => available.has(path)) }));
+    for (const path of Object.keys(this.library.metadata)) if (!available.has(path)) delete this.library.metadata[path];
+    this.dependencies = scanAssetDependencies(files ?? []);
+    this.renderCollectionFilter();
     if (this.selectedPath && !entries.some((item) => item.path === this.selectedPath)) {
       this.selectedPath = undefined;
       this.clearPreview();
@@ -104,9 +126,33 @@ export class AssetBrowser {
   }
 
   private filteredAssets(): AssetDescriptor[] {
+    const collection = this.collectionFilter.value || 'all';
+    const collectionPaths = collection === 'all' || collection === 'favorites' ? undefined : new Set(this.library.collections.find((item) => item.id === collection)?.paths ?? []);
     return this.registry.list(this.filterValue === 'all' ? undefined : this.filterValue)
-      .filter((asset) => !this.query || `${asset.name} ${asset.path} ${asset.category} ${asset.mimeType}`.toLowerCase().includes(this.query))
+      .filter((asset) => collection !== 'favorites' || getAssetMetadata(this.library, asset.path).favorite)
+      .filter((asset) => !collectionPaths || collectionPaths.has(asset.path))
+      .filter((asset) => !this.query || `${asset.name} ${asset.path} ${asset.category} ${asset.mimeType} ${getAssetMetadata(this.library, asset.path).tags.join(' ')} ${getAssetMetadata(this.library, asset.path).description}`.toLowerCase().includes(this.query))
       .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+  }
+
+  private renderCollectionFilter(): void {
+    const selected = this.collectionFilter.value || 'all';
+    this.collectionFilter.innerHTML = '<option value="all">All assets</option><option value="favorites">★ Favorites</option>' + this.library.collections.map((item) => `<option value="${html(item.id)}">${html(item.name)}</option>`).join('');
+    this.collectionFilter.value = [...this.collectionFilter.options].some((option) => option.value === selected) ? selected : 'all';
+  }
+
+  private createCollection(): void {
+    const name = window.prompt('Name this asset collection:');
+    if (!name?.trim()) return;
+    const normalized = name.trim().slice(0, 64);
+    if (this.library.collections.some((item) => item.name.toLocaleLowerCase() === normalized.toLocaleLowerCase())) { window.alert('A collection with that name already exists.'); return; }
+    if (this.library.collections.length >= 100) { window.alert('The collection limit has been reached.'); return; }
+    const collection = { id: crypto.randomUUID(), name: normalized, paths: this.selectedPath ? [this.selectedPath] : [] };
+    this.library.collections.push(collection);
+    this.collectionFilter.value = collection.id;
+    this.renderCollectionFilter();
+    void this.actions.saveLibrary(this.library);
+    this.renderGrid();
   }
 
   private renderGrid(): void {
@@ -164,6 +210,9 @@ export class AssetBrowser {
     const downloadUrl = URL.createObjectURL(blob);
     this.previewUrl = downloadUrl;
     const path = html(asset.path);
+    const metadata = getAssetMetadata(this.library, asset.path);
+    const dependencies = this.dependencies.filter((item) => item.sourcePath === asset.path || item.targetPath === asset.path);
+    const collectionOptions = this.library.collections.map((item) => `<option value="${html(item.id)}" ${item.paths.includes(asset.path) ? 'selected' : ''}>${html(item.name)}</option>`).join('');
     const actions = `<div class="asset-detail-actions">
       <button class="tool-button" data-asset-action="open">Open in Code</button>
       <button class="tool-button" data-asset-action="download">Download</button>
@@ -172,7 +221,7 @@ export class AssetBrowser {
       <button class="tool-button" data-asset-action="rename">Rename</button>
       <button class="tool-button asset-danger" data-asset-action="delete">Delete</button>
     </div>`;
-    this.detail.innerHTML = `<div class="asset-detail-heading"><div class="asset-detail-title"><span class="asset-card-icon ${asset.category}">${iconFor(asset.category)}</span><div><strong>${html(asset.name)}</strong><small>${html(asset.category.toUpperCase())} · ${formatSize(asset.size)}</small></div></div><div class="asset-detail-path">${path}</div></div><div class="asset-preview-content" id="asset-preview-content"></div><div class="asset-detail-metadata"><div><span>Type</span><strong>${html(asset.mimeType || 'Unknown')}</strong></div><div><span>Size</span><strong>${formatSize(asset.size)}</strong></div><div><span>Modified</span><strong>${new Date(asset.updatedAt).toLocaleString()}</strong></div><div><span>Storage</span><strong>${asset.external ? 'Connected folder' : 'Local project'}</strong></div></div>${actions}`;
+    this.detail.innerHTML = `<div class="asset-detail-heading"><div class="asset-detail-title"><span class="asset-card-icon ${asset.category}">${iconFor(asset.category)}</span><div><strong>${html(asset.name)}</strong><small>${html(asset.category.toUpperCase())} · ${formatSize(asset.size)}</small></div></div><div class="asset-detail-path">${path}</div></div><div class="asset-preview-content" id="asset-preview-content"></div><div class="asset-detail-metadata"><div><span>Type</span><strong>${html(asset.mimeType || 'Unknown')}</strong></div><div><span>Size</span><strong>${formatSize(asset.size)}</strong></div><div><span>Modified</span><strong>${new Date(asset.updatedAt).toLocaleString()}</strong></div><div><span>Storage</span><strong>${asset.external ? 'Connected folder' : 'Local project'}</strong></div></div>${actions}<section class="asset-library-metadata"><strong>LIBRARY METADATA</strong><label>Tags <input id="asset-tags" value="${html(metadata.tags.join(', '))}" placeholder="environment, character, ui"></label><label>Description <textarea id="asset-description" rows="3" maxlength="1000">${html(metadata.description)}</textarea></label><label class="asset-favorite-toggle"><input id="asset-favorite" type="checkbox" ${metadata.favorite ? 'checked' : ''}> Favorite</label><button class="tool-button" data-asset-action="save-metadata">Save metadata</button><label>Add to collection <select id="asset-add-collection"><option value="">Choose collection</option>${collectionOptions}</select></label><button class="tool-button" data-asset-action="add-collection" ${this.library.collections.length ? '' : 'disabled'}>Add to collection</button></section><section class="asset-dependency-list"><strong>DEPENDENCY REFERENCES</strong><span>${dependencies.length} detected project-local reference(s)</span>${dependencies.slice(0, 12).map((item) => { const other = item.sourcePath === asset.path ? item.targetPath : item.sourcePath; return `<button type="button" data-asset-related="${html(other)}">${html(other)}</button>`; }).join('') || '<small>No references detected by the conservative scanner.</small>'}</section>`;
     const preview = this.detail.querySelector<HTMLElement>('#asset-preview-content')!;
 
     if (asset.category === 'image') {
@@ -252,12 +301,25 @@ export class AssetBrowser {
   }
 
   private async handleDetailAction(event: Event): Promise<void> {
+    const related = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-asset-related]');
+    if (related?.dataset.assetRelated) { await this.actions.openFile(related.dataset.assetRelated); return; }
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-asset-action]');
     if (!button || !this.selectedPath) return;
     const action = button.dataset.assetAction;
     const path = this.selectedPath;
     try {
-      if (action === 'open') await this.actions.openFile(path);
+      if (action === 'save-metadata') {
+        const tags = (this.detail.querySelector<HTMLInputElement>('#asset-tags')?.value ?? '').split(',').map((tag) => tag.trim().toLowerCase()).filter(Boolean).slice(0, 24);
+        const description = this.detail.querySelector<HTMLTextAreaElement>('#asset-description')?.value ?? '';
+        const favorite = this.detail.querySelector<HTMLInputElement>('#asset-favorite')?.checked ?? false;
+        this.library = updateAssetMetadata(this.library, path, { tags, description, favorite });
+        await this.actions.saveLibrary(this.library);
+        this.renderGrid();
+      } else if (action === 'add-collection') {
+        const collectionId = this.detail.querySelector<HTMLSelectElement>('#asset-add-collection')?.value;
+        const collection = this.library.collections.find((item) => item.id === collectionId);
+        if (collection && !collection.paths.includes(path)) { collection.paths.push(path); await this.actions.saveLibrary(this.library); this.renderCollectionFilter(); }
+      } else if (action === 'open') await this.actions.openFile(path);
       else if (action === 'reveal') this.actions.revealFile(path);
       else if (action === 'rename') await this.actions.renameFile(path);
       else if (action === 'delete') await this.actions.deleteFile(path);
