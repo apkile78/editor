@@ -80,6 +80,7 @@ export function mountShell(root: HTMLElement): void {
       <footer class="statusbar"><div class="status-left"><span class="status-pill"><i></i> LOCAL</span><span id="status-project">No project</span><span class="status-divider"></span><span id="status-message">Ready</span></div><div class="status-right"><span>Foundation 0.25.0</span><span class="status-divider"></span><span id="editor-cursor-status">Ln 1, Col 1</span><span class="status-divider"></span><span>Browser-native</span></div></footer>
     </div>
     <input id="zip-input" type="file" accept=".zip,application/zip" hidden />
+    <input id="extension-package-input" type="file" accept=".zip,application/zip" hidden />
     <input id="files-input" type="file" multiple hidden />
     <div id="modal-root"></div>
     <div id="toast-root" class="toast-root" aria-live="polite"></div>
