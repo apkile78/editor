@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.0 — Universal Workspace and Extensions
+
+- Added a versioned workspace layout store with locally saved named profiles for panel dimensions, bottom-panel visibility, and active studio; existing 0.14 layout preferences remain readable.
+- Added a searchable command palette with core workspace, project, panel, and extension-management commands, including Ctrl/⌘+Shift+P.
+- Added extension manifest validation, a typed registration/lifecycle API, declared permission capabilities, and explicit grant checks before activation.
+- Added an Extensions panel that explains the current permission model and states that arbitrary external extension packages are not downloaded or executed in this release.
+- Preserved static GitHub Pages compatibility; extension isolation and package installation remain future work.
+
+
 ## 0.14.0 — Universal Execution Environment Foundation
 
 - Added a shared runtime adapter contract and registry for browser, WebAssembly, local, and remote execution targets.

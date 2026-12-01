@@ -1,5 +1,9 @@
 # Editor
 
+## Universal Workspace and Extensions (0.15.0)
+
+Editor now includes locally saved workspace layout profiles, a searchable command palette (`Ctrl/⌘+Shift+P`), and typed extension registration and lifecycle contracts. Extension manifests declare project read/write, UI panel, command, network, and runtime execution capabilities; activation requires explicit permission grants. This release does **not** install or execute arbitrary external extension packages. Package isolation, reviewed installation, and user-facing per-extension permission management remain future work.
+
 > **Product direction:** Editor is intended to become a universal, browser-native environment for software and creative development. Read the full [Product Vision](VISION.md) for its goals, principles, architecture direction, and long-term roadmap.
 
 **Editor** is a local-first, browser-native development and creation environment. This repository is the clean rebuild, with application features through 0.14.0. This release adds a shared execution-adapter foundation while retaining the browser-first, local-first model. The earlier Orbit prototype is a feature reference only; its implementation is not carried forward.

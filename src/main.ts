@@ -14,6 +14,7 @@ import { searchProject, replaceInProject, type SearchMatch } from './core/search
 import { BrowserRuntime, checkRuntimeCapabilities, type RuntimeLogMessage, type RuntimeProjectFile } from './runtime/browser-runtime';
 import { BrowserPreviewAdapter, RuntimeManager, WebAssemblyRuntimeAdapter } from './runtime/manager';
 import { commandExecutionNote, defaultProjectConfig, getProjectKindLabel, inferProjectConfig, loadProjectConfig, saveProjectConfig, type ProjectCommand, type ProjectConfig, type ProjectKind, type RuntimeTarget } from './core/project-config';
+import { CommandRegistry, ExtensionRegistry, WorkspaceLayoutStore, type WorkspaceKey, type WorkspaceLayoutSnapshot } from './workspace/workspace-manager';
 
 const rootNode = document.querySelector<HTMLElement>('#app');
 if (!rootNode) throw new Error('Application root element is missing.');
@@ -58,6 +59,9 @@ const state: {
   treeRows: VisibleTreeItem[];
 } = { files: [], openTabs: [], workspace: 'code', splitVisible: false, collapsed: new Set(), bottomVisible: true, bottomMode: 'output', treeNodes: [], treeRows: [], sceneSaveTimers: new Map(), gameSaveTimers: new Map(), pendingGameWrites: new Map(), gameRuntimeStarting: false, fileSaveTimers: new Map(), pendingFileWrites: new Map(), pendingSceneWrites: new Map(), draftSaveTimers: new Map(), recoveryWrites: new Map() };
 const runtimeManager = new RuntimeManager();
+const workspaceLayouts = new WorkspaceLayoutStore();
+const commandRegistry = new CommandRegistry();
+const extensionRegistry = new ExtensionRegistry();
 runtimeManager.register(new BrowserPreviewAdapter(async (request) => {
   if (request.action === 'browser-preview') {
     if (!state.files.some((file) => file.kind === 'file' && /\.html?$/i.test(file.path))) throw new Error('This project has no HTML entry file.');
@@ -338,15 +342,24 @@ function applyLayoutSizes(): void {
 function persistLayoutSizes(): void {
   try { localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify({ ...layoutSizes, bottomVisible: state.bottomVisible })); }
   catch { /* Layout preferences are optional; project data never depends on localStorage. */ }
+  workspaceLayouts.saveCurrent({ activeWorkspace: state.workspace as WorkspaceKey, sidebarWidth: layoutSizes.sidebar, inspectorWidth: layoutSizes.inspector, bottomHeight: layoutSizes.bottom, bottomVisible: state.bottomVisible });
 }
 
 function restoreLayoutSizes(): void {
   try {
     const saved = JSON.parse(localStorage.getItem(LAYOUT_STORAGE_KEY) ?? '{}') as Partial<typeof layoutSizes> & { bottomVisible?: boolean };
-    if (Number.isFinite(saved.sidebar)) layoutSizes.sidebar = Math.min(480, Math.max(180, saved.sidebar!));
-    if (Number.isFinite(saved.inspector)) layoutSizes.inspector = Math.min(440, Math.max(200, saved.inspector!));
-    if (Number.isFinite(saved.bottom)) layoutSizes.bottom = Math.min(Math.round(window.innerHeight * 0.55), Math.max(92, saved.bottom!));
-    if (typeof saved.bottomVisible === 'boolean') state.bottomVisible = saved.bottomVisible;
+    const versioned = workspaceLayouts.getCurrent();
+    if (versioned) {
+      layoutSizes.sidebar = Math.min(480, Math.max(180, versioned.sidebarWidth));
+      layoutSizes.inspector = Math.min(440, Math.max(200, versioned.inspectorWidth));
+      layoutSizes.bottom = Math.min(Math.round(window.innerHeight * 0.55), Math.max(92, versioned.bottomHeight));
+      state.bottomVisible = versioned.bottomVisible;
+    } else {
+      if (Number.isFinite(saved.sidebar)) layoutSizes.sidebar = Math.min(480, Math.max(180, saved.sidebar!));
+      if (Number.isFinite(saved.inspector)) layoutSizes.inspector = Math.min(440, Math.max(200, saved.inspector!));
+      if (Number.isFinite(saved.bottom)) layoutSizes.bottom = Math.min(Math.round(window.innerHeight * 0.55), Math.max(92, saved.bottom!));
+      if (typeof saved.bottomVisible === 'boolean') state.bottomVisible = saved.bottomVisible;
+    }
   } catch { /* Ignore stale or malformed local layout settings. */ }
   applyLayoutSizes();
 }
@@ -1010,6 +1023,41 @@ function modal(content: string): void {
 }
 function closeModal(): void { modalRoot.replaceChildren(); }
 
+function showWorkspaceLayoutsDialog(): void {
+ const profiles=workspaceLayouts.listProfiles();
+ modal(`<div class="modal-header"><div><div class="eyebrow">WORKSPACE</div><h2>Workspace layouts</h2><p>Save and restore panel sizes, visibility, and the active studio on this device.</p></div><button class="modal-close" data-modal-close>×</button></div><div class="workspace-profile-save"><input class="text-field" id="workspace-profile-name" maxlength="40" placeholder="Layout name (for example, 3D focus)" aria-label="Workspace layout name"><button class="primary-button" id="workspace-profile-save">Save current</button></div><div class="workspace-profile-list">${profiles.length?profiles.map(p=>`<div class="workspace-profile-row"><div><strong>${safeText(p.name)}</strong><small>${safeText(p.snapshot.activeWorkspace)} studio · saved locally</small></div><button class="tool-button" data-profile-load="${safeText(p.name)}">Load</button><button class="tool-button" data-profile-delete="${safeText(p.name)}">Delete</button></div>`).join(''):'<div class="workspace-profile-empty">No saved layouts yet. Save the current arrangement to create your first profile.</div>'}</div><div class="modal-footer"><span class="privacy-note">Stored only in this browser</span><button class="secondary-button" data-modal-close>Close</button></div>`);
+ modalRoot.querySelectorAll<HTMLElement>('[data-modal-close]').forEach(b=>b.addEventListener('click',closeModal));
+ modalRoot.querySelector<HTMLButtonElement>('#workspace-profile-save')?.addEventListener('click',()=>{try{workspaceLayouts.saveProfile(modalRoot.querySelector<HTMLInputElement>('#workspace-profile-name')?.value??'',{activeWorkspace:state.workspace as WorkspaceKey,sidebarWidth:layoutSizes.sidebar,inspectorWidth:layoutSizes.inspector,bottomHeight:layoutSizes.bottom,bottomVisible:state.bottomVisible});toast('Workspace layout saved locally.');showWorkspaceLayoutsDialog();}catch(e){toast(e instanceof Error?e.message:'Could not save workspace layout.','error');}});
+ modalRoot.querySelectorAll<HTMLButtonElement>('[data-profile-load]').forEach(b=>b.addEventListener('click',()=>{const snap=workspaceLayouts.loadProfile(b.dataset.profileLoad??'');if(!snap){toast('That workspace layout is no longer available.','error');return;}applyWorkspaceSnapshot(snap);closeModal();toast('Workspace layout restored.');}));
+ modalRoot.querySelectorAll<HTMLButtonElement>('[data-profile-delete]').forEach(b=>b.addEventListener('click',()=>{workspaceLayouts.deleteProfile(b.dataset.profileDelete??'');showWorkspaceLayoutsDialog();}));
+}
+function applyWorkspaceSnapshot(s:WorkspaceLayoutSnapshot):void{layoutSizes.sidebar=Math.min(480,Math.max(180,s.sidebarWidth));layoutSizes.inspector=Math.min(440,Math.max(200,s.inspectorWidth));layoutSizes.bottom=Math.min(Math.round(window.innerHeight*.55),Math.max(92,s.bottomHeight));state.bottomVisible=s.bottomVisible;applyLayoutSizes();void setWorkspace(s.activeWorkspace);}
+function showExtensionsDialog():void{
+ const items=extensionRegistry.list();
+ modal(`<div class="modal-header"><div><div class="eyebrow">EXTENSIBILITY</div><h2>Extensions</h2><p>Editor now has a typed extension registration and permission contract. External package loading is not enabled in this release.</p></div><button class="modal-close" data-modal-close>×</button></div><div class="extension-security-note"><strong>Permission boundary</strong><span>Extensions declare project read/write, UI panel, command, network, or runtime execution access. Activation requires explicit grants. No extension code is downloaded or executed automatically.</span></div><div class="extension-list">${items.length?items.map(x=>`<div class="extension-row"><strong>${safeText(x.manifest.name)}</strong><span>${safeText(x.manifest.id)} · v${safeText(x.manifest.version)} · ${x.active?'Active':'Registered'}</span><small>${safeText(x.manifest.description)}</small></div>`).join(''):'<div class="workspace-profile-empty">No extensions are installed. This release establishes the API foundation; reviewed installation and isolation are later work.</div>'}</div><div class="modal-footer"><span class="privacy-note">No network or project access granted</span><button class="secondary-button" data-modal-close>Close</button></div>`);
+ modalRoot.querySelectorAll<HTMLElement>('[data-modal-close]').forEach(b=>b.addEventListener('click',closeModal));
+}
+function registerCoreCommands():void{
+ const commands=[
+ {id:'workspace.code',title:'Switch to Code Studio',category:'Workspace',run:()=>setWorkspace('code')},
+ {id:'workspace.assets',title:'Switch to Asset Studio',category:'Workspace',run:()=>setWorkspace('assets')},
+ {id:'workspace.visual',title:'Switch to Visual Design',category:'Workspace',run:()=>setWorkspace('visual')},
+ {id:'workspace.game',title:'Switch to Game Studio',category:'Workspace',run:()=>setWorkspace('game')},
+ {id:'workspace.model3d',title:'Switch to 3D Studio',category:'Workspace',run:()=>setWorkspace('model3d')},
+ {id:'project.new',title:'Create project',category:'Project',run:()=>showNewProjectDialog()},
+ {id:'project.search',title:'Search project files',category:'Project',run:()=>showSearchDialog()},
+ {id:'project.setup',title:'Open project setup',category:'Project',run:()=>showProjectSetupDialog()},
+ {id:'workspace.layouts',title:'Manage workspace layouts',category:'Workspace',run:()=>showWorkspaceLayoutsDialog()},
+ {id:'extensions.manage',title:'Manage extensions',category:'Extensions',run:()=>showExtensionsDialog()},
+ {id:'panel.bottom',title:'Toggle bottom panel',category:'Panels',run:()=>{state.bottomVisible=!state.bottomVisible;applyLayoutSizes();persistLayoutSizes();}}
+ ];for(const c of commands)commandRegistry.register({...c,description:c.category});
+}
+function showCommandPalette():void{
+ modal(`<div class="modal-header"><div><div class="eyebrow">COMMANDS · CTRL/⌘ + SHIFT + P</div><h2>Command palette</h2><p>Search actions across Editor studios and project tools.</p></div><button class="modal-close" data-modal-close>×</button></div><input class="text-field command-search-input" id="command-search" type="search" placeholder="Type a command…" autocomplete="off" aria-label="Search commands"><div class="command-results" id="command-results"></div>`);
+ const input=modalRoot.querySelector<HTMLInputElement>('#command-search'),results=modalRoot.querySelector<HTMLElement>('#command-results');
+ const render=()=>{if(!results)return;const list=commandRegistry.list(input?.value??'');results.innerHTML=list.length?list.map(c=>`<button class="command-result" data-command-id="${safeText(c.id)}"><span><strong>${safeText(c.title)}</strong><small>${safeText(c.category)}</small></span><span class="command-result-arrow">↵</span></button>`).join(''):'<div class="workspace-profile-empty">No matching commands.</div>';results.querySelectorAll<HTMLButtonElement>('[data-command-id]').forEach(b=>b.addEventListener('click',()=>{const id=b.dataset.commandId??'';closeModal();void commandRegistry.execute(id).catch(e=>toast(e instanceof Error?e.message:'Command failed.','error'));}));};
+ input?.addEventListener('input',render);modalRoot.querySelectorAll<HTMLElement>('[data-modal-close]').forEach(b=>b.addEventListener('click',closeModal));render();input?.focus();
+}
 async function createUniversalStarter(name: string, kind: ProjectKind): Promise<ProjectRecord> {
   if (kind === 'web') return createWebProject(name);
   if (kind === 'game') return createGameProject(name);
@@ -1738,6 +1786,7 @@ async function setWorkspace(workspace: WorkspaceId): Promise<void> {
     state.gameStudio?.setActive(false);
   }
   state.workspace = workspace;
+  persistLayoutSizes();
   document.querySelector('.app-body')?.classList.toggle('game-mode', workspace === 'game');
   document.querySelectorAll<HTMLButtonElement>('.workspace-button').forEach((button) => button.classList.toggle('active', button.dataset.workspace === workspace));
   document.querySelectorAll<HTMLButtonElement>('.activity-button[data-workspace]').forEach((button) => button.classList.toggle('selected', button.dataset.workspace === workspace));
@@ -2188,6 +2237,9 @@ function showSceneContextMenu(selection: SelectionInfo | undefined, x: number, y
 }
 
 function bindEvents(): void {
+ registerCoreCommands();
+ document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.shiftKey&&event.key.toLowerCase()==='p'){event.preventDefault();showCommandPalette();}});
+
   bindPanelSplitters();
   treeHost.addEventListener('scroll', () => {
     if (treeScrollFrame) cancelAnimationFrame(treeScrollFrame);
@@ -2329,6 +2381,9 @@ function bindEvents(): void {
       else if (action === 'delete-project' && state.project) void deleteProjectFromList(state.project);
       else if (action === 'refresh-assets') void state.assetBrowser?.refresh(state.files);
       else if (action === 'settings') void showProjectSettings();
+      else if (action === 'command-palette') showCommandPalette();
+      else if (action === 'workspace-layouts') showWorkspaceLayoutsDialog();
+      else if (action === 'extensions') showExtensionsDialog();
       else if (action === 'project-setup') void showProjectSetupDialog();
       else if (action === 'save-folder') void handleSaveFolder();
       else if (action === 'delete-file') void removeSelectedFile();
@@ -2394,6 +2449,7 @@ async function bootstrap(): Promise<void> {
       editorEmpty.classList.remove('hidden');
       await showNewProjectDialog();
     }
+    await setWorkspace(workspaceLayouts.getLastWorkspace(state.workspace as WorkspaceKey));
   } catch (error) {
     log(error instanceof Error ? error.message : 'Editor could not initialize local storage.', 'error');
     toast('Local project storage could not be initialized.', 'error');
