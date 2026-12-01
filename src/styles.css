@@ -711,3 +711,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent-stro
 .app-body.visual-mode > .sidebar,
 .app-body.visual-mode > .panel-splitter,
 .app-body.visual-mode > .inspector { display: none; }
+
+.app-body.visual-mode .work-area { grid-template-rows: 0 0 minmax(0,1fr) 0 0; }
+.app-body.visual-mode .editor-tabs,
+.app-body.visual-mode .workspace-toolbar,
+.app-body.visual-mode .work-area > .panel-splitter,
+.app-body.visual-mode .bottom-panel { display: none; }
