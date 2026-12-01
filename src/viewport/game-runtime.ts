@@ -56,6 +56,7 @@ const states = scene.objects.map((raw) => ({
   velocityX: 0, velocityY: 0, grounded: false,
   bodyType: ['static','dynamic','none'].includes(raw.bodyType) ? raw.bodyType : 'none',
   solid: raw.solid === true,
+  trigger: raw.trigger === true,
   controls: raw.controls === true,
   gravityScale: Number.isFinite(raw.gravityScale) ? Math.max(0, Math.min(4, raw.gravityScale)) : 1,
   moveSpeed: Number.isFinite(raw.moveSpeed) ? Math.max(0, Math.min(2000, raw.moveSpeed)) : 260,
@@ -88,7 +89,8 @@ const images = new Map();
 for (const [path, source] of Object.entries(imageSources)) {
   const image = new Image(); image.src = source; images.set(path, image);
 }
-const eventHandlers = { keyDown: [], keyUp: [] };
+const eventHandlers = { keyDown: [], keyUp: [], collisionEnter: [], collisionExit: [] };
+const activeTriggerPairs = new Map();
 const api = {
   input: { isDown: (key) => keyNames(key).some((name) => input.has(name)) },
   entities: states,
@@ -96,6 +98,7 @@ const api = {
   setVelocity: (id, x, y) => { const item = byId.get(id); if (item) { item.velocityX = Number(x) || 0; item.velocityY = Number(y) || 0; } },
   getVelocity: (id) => { const item = byId.get(id); return item ? { x: item.velocityX, y: item.velocityY } : null; },
   on: (event, callback) => { if (eventHandlers[event] && typeof callback === 'function') eventHandlers[event].push(callback); },
+  overlaps: (firstId, secondId) => { const first = byId.get(firstId); const second = byId.get(secondId); return Boolean(first && second && shapeOverlap(first, second, first.x, first.y)); },
   log: (...values) => showMessage(values.map((value) => typeof value === 'string' ? value : JSON.stringify(value)).join(' '), false),
   scene: { width: scene.width, height: scene.height, fps: scene.fps },
 };
@@ -118,7 +121,7 @@ for (const entity of states) {
     continue;
   }
   try {
-    const factory = new Function('game', 'entity', source + '\\n;return {onStart:typeof onStart === "function" ? onStart : null,onUpdate:typeof onUpdate === "function" ? onUpdate : null,onKeyDown:typeof onKeyDown === "function" ? onKeyDown : null,onKeyUp:typeof onKeyUp === "function" ? onKeyUp : null};');
+    const factory = new Function('game', 'entity', source + '\\n;return {onStart:typeof onStart === "function" ? onStart : null,onUpdate:typeof onUpdate === "function" ? onUpdate : null,onKeyDown:typeof onKeyDown === "function" ? onKeyDown : null,onKeyUp:typeof onKeyUp === "function" ? onKeyUp : null,onCollisionEnter:typeof onCollisionEnter === "function" ? onCollisionEnter : null,onCollisionExit:typeof onCollisionExit === "function" ? onCollisionExit : null};');
     const callbacks = factory(api, entity) || {};
     hooks.push({ entity, callbacks });
   } catch (error) {
@@ -238,6 +241,37 @@ function collide(entity, dt) {
   }
   if (entity.y >= scene.height - entity.height) { entity.y = scene.height - entity.height; entity.grounded = true; entity.velocityY = 0; }
 }
+function dispatchTriggerEvents() {
+  const nextPairs = new Map();
+  const movers = states.filter((item) => item.visible && item.bodyType === 'dynamic');
+  const triggers = states.filter((item) => item.visible && item.trigger);
+  for (const mover of movers) for (const trigger of triggers) {
+    if (mover.id === trigger.id || !shapeOverlap(mover, trigger, mover.x, mover.y)) continue;
+    const ids = [mover.id, trigger.id].sort();
+    const key = ids.join(':');
+    nextPairs.set(key, { entity: mover, other: trigger });
+  }
+  for (const [key, pair] of nextPairs) {
+    if (activeTriggerPairs.has(key)) continue;
+    const event = { entity: pair.entity, other: pair.other };
+    for (const callback of eventHandlers.collisionEnter) callSafely(callback, [api, event], 'Collision enter handler error');
+    for (const hook of hooks) {
+      if (hook.entity.id === pair.entity.id) callSafely(hook.callbacks.onCollisionEnter, [api, hook.entity, pair.other], 'Script collision enter error');
+      else if (hook.entity.id === pair.other.id) callSafely(hook.callbacks.onCollisionEnter, [api, hook.entity, pair.entity], 'Script collision enter error');
+    }
+  }
+  for (const [key, pair] of activeTriggerPairs) {
+    if (nextPairs.has(key)) continue;
+    const event = { entity: pair.entity, other: pair.other };
+    for (const callback of eventHandlers.collisionExit) callSafely(callback, [api, event], 'Collision exit handler error');
+    for (const hook of hooks) {
+      if (hook.entity.id === pair.entity.id) callSafely(hook.callbacks.onCollisionExit, [api, hook.entity, pair.other], 'Script collision exit error');
+      else if (hook.entity.id === pair.other.id) callSafely(hook.callbacks.onCollisionExit, [api, hook.entity, pair.entity], 'Script collision exit error');
+    }
+  }
+  activeTriggerPairs.clear();
+  for (const [key, pair] of nextPairs) activeTriggerPairs.set(key, pair);
+}
 function drawEntity(raw, frame) {
   if (!raw.visible) return;
   const entity = poseAt(raw, frame);
@@ -286,6 +320,7 @@ function tick(now) {
   if (!running) return;
   const dt = Math.min(0.05, Math.max(0, (now-last)/1000)); last = now; elapsed += dt;
   for (const entity of states) collide(entity, dt);
+  dispatchTriggerEvents();
   pressedThisFrame.clear();
   for (const hook of hooks) callSafely(hook.callbacks.onUpdate, [api, hook.entity, dt], 'Script update error');
   const frame = ((elapsed * (scene.fps || 24)) % Math.max(1, scene.duration || 120)) + 1;
