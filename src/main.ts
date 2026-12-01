@@ -1920,6 +1920,7 @@ async function setWorkspace(workspace: WorkspaceId): Promise<void> {
   state.workspace = workspace;
   persistLayoutSizes();
   document.querySelector('.app-body')?.classList.toggle('game-mode', workspace === 'game');
+  document.querySelector('.app-body')?.classList.toggle('visual-mode', workspace === 'visual');
   document.querySelectorAll<HTMLButtonElement>('.workspace-button').forEach((button) => button.classList.toggle('active', button.dataset.workspace === workspace));
   document.querySelectorAll<HTMLButtonElement>('.activity-button[data-workspace]').forEach((button) => button.classList.toggle('selected', button.dataset.workspace === workspace));
   codeSurface.classList.toggle('hidden', workspace !== 'code');
