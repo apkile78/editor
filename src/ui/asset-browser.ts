@@ -131,7 +131,7 @@ export class AssetBrowser {
     return this.registry.list(this.filterValue === 'all' ? undefined : this.filterValue)
       .filter((asset) => collection !== 'favorites' || getAssetMetadata(this.library, asset.path).favorite)
       .filter((asset) => !collectionPaths || collectionPaths.has(asset.path))
-      .filter((asset) => !this.query || `${asset.name} ${asset.path} ${asset.category} ${asset.mimeType}`.toLowerCase().includes(this.query))
+      .filter((asset) => !this.query || `${asset.name} ${asset.path} ${asset.category} ${asset.mimeType} ${getAssetMetadata(this.library, asset.path).tags.join(' ')} ${getAssetMetadata(this.library, asset.path).description}`.toLowerCase().includes(this.query))
       .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
   }
 
