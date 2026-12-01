@@ -478,7 +478,7 @@ export class ThreeWorkshop {
     else bone.rotation.z = value;
     this.selected.updateMatrixWorld(true);
     this.selected.skeleton.update();
-    this.rigHelpers.get(String(this.selected.userData.editorId))?.update();
+    this.rigHelpers.get(String(this.selected.userData.editorId))?.updateMatrixWorld(true);
     this.emitChange();
   }
 
@@ -560,7 +560,7 @@ export class ThreeWorkshop {
       bone.rotation.fromArray(value);
       mesh.updateMatrixWorld(true);
       mesh.skeleton.update();
-      this.rigHelpers.get(track.objectId)?.update();
+      this.rigHelpers.get(track.objectId)?.updateMatrixWorld(true);
     }
   }
 
