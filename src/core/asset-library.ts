@@ -32,7 +32,7 @@ export function validateAssetLibrary(value: unknown): AssetLibraryDocument {
   if (source.version !== 1 || !source.metadata || typeof source.metadata !== 'object' || Array.isArray(source.metadata)) return createAssetLibrary();
   const metadata: Record<string, AssetMetadata> = {};
   for (const [path, raw] of Object.entries(source.metadata).slice(0, 10000)) {
-    if (!path || path.startsWith('/') || path.split('/').includes('..') || !raw || typeof raw !== 'object') continue;
+    if (!path || path.startsWith('/') || path.split('/').some((part) => part === '..' || part === '__proto__' || part === 'constructor' || part === 'prototype') || !raw || typeof raw !== 'object') continue;
     const item = raw as Partial<AssetMetadata>;
     const tags = Array.isArray(item.tags)
       ? [...new Set(item.tags.filter((tag): tag is string => typeof tag === 'string').map((tag) => tag.trim().toLowerCase().slice(0, 32)).filter(Boolean))].slice(0, 24)
@@ -114,6 +114,7 @@ export function scanAssetDependencies(files: ProjectFileRecord[]): AssetDependen
         const visit = (value: unknown) => {
           if (typeof value === 'string') {
             if (known.has(value)) add(file.path, value, 'json-reference');
+            else add(file.path, value, 'url-reference');
           } else if (Array.isArray(value)) value.forEach(visit);
           else if (value && typeof value === 'object') Object.values(value).forEach(visit);
         };
