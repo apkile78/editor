@@ -306,7 +306,9 @@ export class ThreeWorkshop {
     this.transform.detach();
     this.selected = undefined;
     this.scene.remove(mesh);
-    this.objects.delete(String(mesh.userData.editorId));
+    const deletedId = String(mesh.userData.editorId);
+    this.objects.delete(deletedId);
+    for (const clip of this.animation.clips) clip.tracks = clip.tracks.filter((track) => track.objectId !== deletedId);
     mesh.geometry.dispose();
     if (Array.isArray(mesh.material)) mesh.material.forEach((material: THREE.Material) => material.dispose());
     else mesh.material.dispose();
@@ -416,6 +418,21 @@ export class ThreeWorkshop {
       this.objects.set(item.id, mesh);
     }
     this.select(undefined);
+    this.applyAnimationFrame();
+  }
+
+  setKeyframeInterpolation(interpolation: 'step' | 'linear' | 'smooth'): void {
+    if (!this.selected) throw new Error('Select an animated object first.');
+    const objectId = String(this.selected.userData.editorId);
+    const clip = this.activeClip();
+    let updated = false;
+    for (const track of clip.tracks) {
+      if (track.objectId !== objectId) continue;
+      const key = track.keyframes.find((item) => item.frame === Math.round(this.currentFrame));
+      if (key) { key.interpolation = interpolation; updated = true; }
+    }
+    if (!updated) throw new Error('Add keyframes for this object at the current frame first.');
+    this.emitChange();
   }
 
   document(): SceneDocument {
