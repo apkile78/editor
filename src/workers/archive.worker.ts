@@ -18,11 +18,44 @@ workerScope.onmessage = async (event) => {
   const request = event.data;
   try {
     if (request.action === 'import') {
-      const zip = await JSZip.loadAsync(request.file);
+      if (request.file.size > 256 * 1024 * 1024) throw new Error('ZIP files are limited to 256 MiB.');
+      const zip = await JSZip.loadAsync(request.file, { checkCRC32: true });
+      const archiveEntries = Object.values(zip.files);
+      if (archiveEntries.length > 10_000) throw new Error('ZIP contains more than 10,000 entries.');
       const entries: Array<{ path: string; directory: boolean; content?: Blob }> = [];
-      for (const entry of Object.values(zip.files)) {
-        if (entry.dir) entries.push({ path: entry.name, directory: true });
-        else entries.push({ path: entry.name, directory: false, content: await entry.async('blob') });
+      const paths = new Map<string, 'file' | 'directory'>();
+      let totalUncompressed = 0;
+      for (const entry of archiveEntries) {
+        const originalName = (entry as typeof entry & { unsafeOriginalName?: string }).unsafeOriginalName ?? entry.name;
+        const rawPath = originalName.replace(/\\/g, '/').replace(/\/$/, '');
+        if (!rawPath || rawPath.startsWith('/') || /^[a-z]:/i.test(rawPath) || rawPath.includes('\0')) throw new Error('ZIP contains an unsafe path.');
+        const parts = rawPath.split('/');
+        if (parts.some(part => !part || part === '.' || part === '..' || /[\u0000-\u001f\u007f]/.test(part))) throw new Error('ZIP contains a path traversal or invalid path.');
+        const path = parts.join('/');
+        const folded = path.toLocaleLowerCase('en-US');
+        if (paths.has(folded)) throw new Error('ZIP contains duplicate or case-colliding paths: ' + path);
+        const kind = entry.dir ? 'directory' : 'file';
+        paths.set(folded, kind);
+        const metadata = (entry as unknown as { _data?: { compressedSize?: number; uncompressedSize?: number } })._data;
+        const compressed = metadata?.compressedSize;
+        const uncompressed = metadata?.uncompressedSize;
+        if (!entry.dir && typeof uncompressed === 'number' && Number.isFinite(uncompressed)) {
+          if (uncompressed > 128 * 1024 * 1024) throw new Error('A ZIP entry exceeds the 128 MiB safety limit: ' + path);
+          totalUncompressed += uncompressed;
+          if (totalUncompressed > 512 * 1024 * 1024) throw new Error('ZIP exceeds the 512 MiB uncompressed safety limit.');
+          if (typeof compressed === 'number' && Number.isFinite(compressed)) {
+            if (compressed === 0 && uncompressed > 0) throw new Error('ZIP contains an invalid compressed entry.');
+            if (compressed > 0 && uncompressed / compressed > 200) throw new Error('ZIP compression ratio exceeds the safety limit: ' + path);
+          }
+        }
+        if (entry.dir) entries.push({ path, directory: true });
+        else entries.push({ path, directory: false, content: await entry.async('blob') });
+      }
+      for (const path of paths.keys()) {
+        const parts = path.split('/');
+        for (let index = 1; index < parts.length; index += 1) {
+          if (paths.get(parts.slice(0, index).join('/').toLocaleLowerCase('en-US')) === 'file') throw new Error('ZIP path conflicts with a file.');
+        }
       }
       workerScope.postMessage({ id: request.id, ok: true, entries });
       return;

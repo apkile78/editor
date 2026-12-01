@@ -59,5 +59,6 @@ export class CommandRegistry{
  private commands=new Map<string,EditorCommand>();
  register(command:EditorCommand):void{if(!/^[a-z0-9][a-z0-9._-]*$/.test(command.id)||!command.title.trim()||typeof command.run!=='function')throw new Error('A command requires a valid ID, title, and handler.');if(this.commands.has(command.id))throw new Error(`Command "${command.id}" is already registered.`);this.commands.set(command.id,command);}
  list(query=''):EditorCommand[]{const needle=query.trim().toLocaleLowerCase();return[...this.commands.values()].filter(c=>!needle||`${c.title} ${c.category} ${c.description??''}`.toLocaleLowerCase().includes(needle)).sort((a,b)=>a.category.localeCompare(b.category)||a.title.localeCompare(b.title));}
+ unregister(id:string):boolean{return this.commands.delete(id);}
  async execute(id:string):Promise<void>{const command=this.commands.get(id);if(!command)throw new Error(`Command "${id}" is not available.`);await command.run();}
 }

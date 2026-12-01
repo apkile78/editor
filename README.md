@@ -1,5 +1,12 @@
 # Editor
 
+## Universal Project Interoperability (0.25.0)
+
+Project ZIP backups now use a versioned `.editor/project-manifest.json` inventory with SHA-256 file hashes, project metadata, and declared capability/extension requirements. Import verifies the inventory and file hashes before creating a new local project; it never merges into or overwrites an existing project. Legacy ZIPs without a manifest remain importable through a clearly identified compatibility path.
+
+ZIP extraction rejects traversal paths, duplicate and case-colliding names, file/directory path conflicts, excessive entry counts, oversized files and archives, and extreme compression ratios. The format includes an explicit adjacent-version migration registry. The manifest is portable metadata, not a replacement for the project's ordinary files.
+
+
 ## Advanced Asset & Resource Management (0.24.0)
 
 Asset Studio now has a project-local asset library layered over the shared project files. Add searchable tags, descriptions, and favorites; create named collections; and inspect conservative project-local dependency references between assets and documents. Library metadata is stored in `.editor/asset-library.json`, versioned and validated, and remains portable with the project. Asset references are discovered from supported JSON documents and common source/markup reference patterns; this is a helpful index, not a complete compiler-grade dependency graph. Original asset files are not rewritten by metadata edits.

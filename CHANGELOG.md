@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.25.0 — Universal Project Interoperability
+
+- Added a versioned portable project manifest at `.editor/project-manifest.json` with project metadata, file inventory, MIME hints, and SHA-256 integrity hashes.
+- Project ZIP export now includes a portable manifest; import validates the complete inventory and hashes before creating a separate project.
+- Added explicit adjacent-version archive migration registration and a compatibility path for legacy ZIPs without manifests.
+- Hardened ZIP extraction with path traversal, duplicate/case-collision, file/directory conflict, entry-count, per-file, total-size, and compression-ratio checks.
+- Kept import non-destructive: archives create a new local project and do not overwrite or merge into existing projects.
+- Updated package/app metadata, README, product vision, and service-worker cache key.
+
+
 ## 0.24.0 — Advanced Asset & Resource Management
 
 - Added a versioned, validated project-local asset library sidecar at `.editor/asset-library.json`.
