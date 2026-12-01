@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.21.0 — Advanced Game Runtime
+
+- Added optional per-object trigger volumes to Game Studio, separate from solid collision response.
+- Added enter/exit overlap detection for trigger volumes and dynamic bodies in the isolated 2D runtime.
+- Added script hooks `onCollisionEnter` and `onCollisionExit`, plus `game.on('collisionEnter'|'collisionExit', callback)` event listeners.
+- Added `game.overlaps(firstId, secondId)` for immediate collision-shape overlap queries.
+- Preserved older game scenes; trigger metadata is optional and defaults to disabled.
+- Updated package metadata, lockfile, README, product vision, and service-worker cache key.
+- Kept the physics model deliberately limited: trigger events do not add impulses, momentum transfer, or a full rigid-body solver.
+
 ## 0.20.0 — Skeletal Rigging Foundations
 
 - Added a validated skeletal rig model with parented bones and normalized per-vertex skin weights.

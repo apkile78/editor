@@ -1560,20 +1560,20 @@ function renderAnimationTimeline(): void {
     if (summary) summary.textContent = 'Open a project and select an object to animate.';
     return;
   }
-  const state = scene.animationState();
-  if (readout) readout.textContent = `Frame ${state.frame} / ${state.duration}`;
-  if (scrubber) { scrubber.max = String(state.duration); if (document.activeElement !== scrubber) scrubber.value = String(state.frame); }
-  if (fps && document.activeElement !== fps) fps.value = String(state.fps);
-  if (duration && document.activeElement !== duration) duration.value = String(state.duration);
-  if (play) play.textContent = state.playing ? 'Ⅱ Pause' : '▶ Play';
+  const animation = scene.animationState();
+  if (readout) readout.textContent = `Frame ${animation.frame} / ${animation.duration}`;
+  if (scrubber) { scrubber.max = String(animation.duration); if (document.activeElement !== scrubber) scrubber.value = String(animation.frame); }
+  if (fps && document.activeElement !== fps) fps.value = String(animation.fps);
+  if (duration && document.activeElement !== duration) duration.value = String(animation.duration);
+  if (play) play.textContent = animation.playing ? 'Ⅱ Pause' : '▶ Play';
   const interpolation = document.querySelector<HTMLSelectElement>('#animation-interpolation');
-  if (interpolation && document.activeElement !== interpolation) interpolation.value = state.interpolation;
+  if (interpolation && document.activeElement !== interpolation) interpolation.value = animation.interpolation;
   if (summary) {
-    const markerSignature = `${state.tracks}:${state.keyframes}:${state.markers.join(',')}`;
+    const markerSignature = `${animation.tracks}:${animation.keyframes}:${animation.markers.join(',')}`;
     if (summary.dataset.markerSignature !== markerSignature) {
       summary.dataset.markerSignature = markerSignature;
-      summary.innerHTML = state.keyframes
-        ? `<span>${state.tracks} transform tracks · ${state.keyframes} keyframes</span>${state.markers.map((frame) => `<button type="button" class="animation-marker" data-animation-frame="${frame}" aria-label="Go to frame ${frame}">◆ ${frame}</button>`).join('')}`
+      summary.innerHTML = animation.keyframes
+        ? `<span>${animation.tracks} transform tracks · ${animation.keyframes} keyframes</span>${animation.markers.map((frame) => `<button type="button" class="animation-marker" data-animation-frame="${frame}" aria-label="Go to frame ${frame}">◆ ${frame}</button>`).join('')}`
         : 'No keyframes yet. Select an object, set its transform, then choose Add Keyframes.';
       summary.querySelectorAll<HTMLButtonElement>('[data-animation-frame]').forEach((button) => button.addEventListener('click', () => {
         scene.setPlayback(false);

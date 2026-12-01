@@ -1,5 +1,12 @@
 # Editor
 
+## Advanced Game Runtime (0.21.0)
+
+Game Studio now supports non-blocking trigger volumes. Enable **Trigger volume** on any object, then attach a project JavaScript script to either participant. The runtime detects overlaps involving dynamic bodies and emits enter/exit events without blocking movement. This enables pickups, checkpoints, hazard zones, interaction areas, and other event-driven gameplay without adding collision response to the trigger itself.
+
+Scripts may define `onCollisionEnter(game, entity, other)` and `onCollisionExit(game, entity, other)`. Alternatively, register global listeners with `game.on('collisionEnter', callback)` and `game.on('collisionExit', callback)`; callbacks receive `{ entity, other }`. `game.overlaps(firstId, secondId)` performs an immediate overlap query. Existing scenes remain compatible because trigger fields are optional and default to disabled.
+
+
 ## Skeletal Rigging (0.20.0)
 
 3D Studio now supports a starter three-bone skeletal rig for selected meshes, normalized vertex skin weights, a visible skeleton helper, bone selection and local rotation editing, and bone-pose keyframes that play through the animation timeline. Rig definitions and weights are saved in scene data and validated before they are bound. This is an initial vertical-chain rigging foundation; automatic weight painting, arbitrary bone creation/reparenting, IK, constraints, and advanced deformation workflows are not included.
@@ -119,9 +126,17 @@ function onKeyDown(game, entity, key) {
 function onKeyUp(game, entity, key) {
   // React to a released key.
 }
+
+function onCollisionEnter(game, entity, other) {
+  game.log(entity.name, 'entered', other.name);
+}
+
+function onCollisionExit(game, entity, other) {
+  game.log(entity.name, 'left', other.name);
+}
 ```
 
-The `game` API provides `game.input.isDown(key)`, `game.entities`, `game.get(id)`, `game.setVelocity(id, x, y)`, `game.getVelocity(id)`, `game.on('keyDown'|'keyUp', callback)`, `game.log(...)`, and scene dimensions/FPS through `game.scene`. Each script receives its corresponding live `entity` object, including `velocityX`, `velocityY`, and `grounded` for dynamic bodies.
+The `game` API provides `game.input.isDown(key)`, `game.entities`, `game.get(id)`, `game.setVelocity(id, x, y)`, `game.getVelocity(id)`, `game.overlaps(firstId, secondId)`, `game.on('keyDown'|'keyUp'|'collisionEnter'|'collisionExit', callback)`, `game.log(...)`, and scene dimensions/FPS through `game.scene`. Collision callbacks receive `{ entity, other }`. Each script receives its corresponding live `entity` object, including `velocityX`, `velocityY`, and `grounded` for dynamic bodies.
 
 For projects created before 0.11.0, existing scene objects default to **Body: None** and **Solid: off** so their original appearance and motion are preserved. To add platform physics, select an object and set its Body to **Dynamic** or **Static**, enable **Solid** as needed, and enable **Controls** on the player object. New Game Projects include a configured tilemap ground and player.
 
@@ -129,7 +144,7 @@ The runtime iframe has `sandbox="allow-scripts"` only: it is not granted same-or
 
 ### Game Runtime limitations
 
-- Physics is intentionally basic: gravity, horizontal movement, jumping, world bounds, configurable box/circle hit areas, static collision, and blocking dynamic-vs-dynamic collisions. Dynamic bodies do not exchange momentum; sensors, slopes, friction/materials, impulses, joints, continuous collision detection, and rotated collision geometry are not implemented.
+- Physics is intentionally basic: gravity, horizontal movement, jumping, world bounds, configurable box/circle hit areas, static collision, blocking dynamic-vs-dynamic collisions, and non-blocking trigger overlap events. Dynamic bodies do not exchange momentum; slopes, friction/materials, impulses, joints, continuous collision detection, and rotated collision geometry are not implemented.
 - Box and circle collision shapes are supported with editable size and offsets. Rotated visual objects still use axis-aligned collision geometry. Dynamic-vs-dynamic collision is blocking only and does not model realistic rigid-body impulses.
 - Keyboard input is supported; touch/gamepad remapping, scene transitions, audio playback/mixing, network APIs, and multiplayer are not included.
 - Game scripts must be standalone `.js` source and define optional `onStart`, `onUpdate`, `onKeyDown`, and/or `onKeyUp` function declarations. Module imports, `require`, TypeScript/JSX compilation, npm packages, and debugging breakpoints are not provided.
@@ -146,7 +161,7 @@ The runtime iframe has `sandbox="allow-scripts"` only: it is not granted same-or
 
 ### Game Studio limitations
 
-This is a 2D scene-authoring foundation, not a complete game engine. It does not yet include advanced rigid-body physics, sensors, slopes, joints, skeletal animation, audio timeline, visual scripting, custom game input mapping, scene transitions, runtime scene export, or a downloadable build pipeline. Timeline keyframes currently animate position, rotation, and opacity only; sprite sheets use a separate looping frame-rate setting. Sprite files must already exist in the project; external URL assets are not loaded. 3D game scenes and 3D physics remain future work.
+This is a 2D scene-authoring foundation, not a complete game engine. It does not yet include advanced rigid-body physics, slopes, joints, skeletal animation, audio timeline, visual scripting, custom game input mapping, scene transitions, runtime scene export, or a downloadable build pipeline. Trigger volumes provide overlap events only; they do not apply physical forces. Timeline keyframes currently animate position, rotation, and opacity only; sprite sheets use a separate looping frame-rate setting. Sprite files must already exist in the project; external URL assets are not loaded. 3D game scenes and 3D physics remain future work.
 
 ## Code Studio 0.8.0
 

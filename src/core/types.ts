@@ -182,6 +182,8 @@ export interface GameObjectRecord {
   /** Physics participation used by the isolated 2D game runtime. */
   bodyType?: 'none' | 'static' | 'dynamic';
   solid?: boolean;
+  /** Non-blocking overlap volume that emits collision enter/exit events. */
+  trigger?: boolean;
   controls?: boolean;
   gravityScale?: number;
   moveSpeed?: number;
