@@ -107,6 +107,8 @@ export interface SceneObjectRecord {
 export interface SceneDocument {
   version: 1;
   objects: SceneObjectRecord[];
+  /** Optional validated transform animation data; absent in legacy scenes. */
+  animation?: import('../viewport/animation').AnimationDocument;
 }
 
 export interface TreeNode {
