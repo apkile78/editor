@@ -48,7 +48,7 @@ export function validateMaterialGraph(graph: MaterialGraph): string[] {
   const ids = new Set(graph.nodes.map((node) => node.id));
   if (graph.nodes.some((node) => !node.id.trim())) errors.push('Material node IDs cannot be empty.');
   if (ids.size !== graph.nodes.length) errors.push('Material node IDs must be unique.');
-  if (graph.links.length !== 1 || graph.links[0]?.from !== pbr[0]?.id || graph.links[0]?.to !== output[0]?.id) errors.push('Connect the PBR surface output to the material output.');
+  if (graph.links.length !== 1 || graph.links[0]?.from !== pbr[0]?.id || graph.links[0]?.to !== output[0]?.id || graph.links[0]?.output !== 'surface' || graph.links[0]?.input !== 'surface') errors.push('Connect the PBR surface output to the material output.');
   if (pbr[0]) {
     if (typeof pbr[0].color !== 'string' || !/^#[0-9a-f]{6}$/i.test(pbr[0].color)) errors.push('PBR base color must be a six-digit hex color.');
     if (!Number.isFinite(pbr[0].roughness) || (pbr[0].roughness as number) < 0 || (pbr[0].roughness as number) > 1) errors.push('Roughness must be between 0 and 1.');
