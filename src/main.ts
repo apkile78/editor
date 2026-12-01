@@ -134,6 +134,7 @@ function toast(message: string, tone: 'normal' | 'error' = 'normal'): void {
 
 function setStatus(message: string): void { el('#status-message').textContent = message; }
 function queueNodeGraphSave(projectId: string, document: NodeGraphDocument): void {
+  if (pendingNodeGraphSave && pendingNodeGraphSave.projectId !== projectId) void flushNodeGraphSave(pendingNodeGraphSave.projectId);
   pendingNodeGraphSave = { projectId, document: structuredClone(document) };
   window.clearTimeout(nodeGraphSaveTimer);
   nodeGraphSaveTimer = window.setTimeout(() => { void flushNodeGraphSave(projectId); }, 300);
