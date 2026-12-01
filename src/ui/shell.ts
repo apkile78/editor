@@ -2,7 +2,7 @@ export function mountShell(root: HTMLElement): void {
   root.innerHTML = `
     <div class="app-frame">
       <header class="topbar">
-        <div class="brand-lockup"><div class="brand-mark">e</div><span>editor</span><span class="build-tag">0.17</span></div>
+        <div class="brand-lockup"><div class="brand-mark">e</div><span>editor</span><span class="build-tag">0.18</span></div>
         <div class="topbar-divider"></div>
         <button class="project-switcher" id="project-switcher" title="Open recent projects"><span class="project-dot"></span><span id="project-name">No project open</span><span class="chevron">⌄</span></button>
         <nav class="workspace-switcher" aria-label="Workspaces">
