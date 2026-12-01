@@ -349,11 +349,17 @@ function restoreLayoutSizes(): void {
   try {
     const saved = JSON.parse(localStorage.getItem(LAYOUT_STORAGE_KEY) ?? '{}') as Partial<typeof layoutSizes> & { bottomVisible?: boolean };
     const versioned = workspaceLayouts.getCurrent();
-    if (versioned) { layoutSizes.sidebar = versioned.sidebarWidth; layoutSizes.inspector = versioned.inspectorWidth; layoutSizes.bottom = versioned.bottomHeight; state.bottomVisible = versioned.bottomVisible; }
-    if (Number.isFinite(saved.sidebar)) layoutSizes.sidebar = Math.min(480, Math.max(180, saved.sidebar!));
-    if (Number.isFinite(saved.inspector)) layoutSizes.inspector = Math.min(440, Math.max(200, saved.inspector!));
-    if (Number.isFinite(saved.bottom)) layoutSizes.bottom = Math.min(Math.round(window.innerHeight * 0.55), Math.max(92, saved.bottom!));
-    if (typeof saved.bottomVisible === 'boolean') state.bottomVisible = saved.bottomVisible;
+    if (versioned) {
+      layoutSizes.sidebar = Math.min(480, Math.max(180, versioned.sidebarWidth));
+      layoutSizes.inspector = Math.min(440, Math.max(200, versioned.inspectorWidth));
+      layoutSizes.bottom = Math.min(Math.round(window.innerHeight * 0.55), Math.max(92, versioned.bottomHeight));
+      state.bottomVisible = versioned.bottomVisible;
+    } else {
+      if (Number.isFinite(saved.sidebar)) layoutSizes.sidebar = Math.min(480, Math.max(180, saved.sidebar!));
+      if (Number.isFinite(saved.inspector)) layoutSizes.inspector = Math.min(440, Math.max(200, saved.inspector!));
+      if (Number.isFinite(saved.bottom)) layoutSizes.bottom = Math.min(Math.round(window.innerHeight * 0.55), Math.max(92, saved.bottom!));
+      if (typeof saved.bottomVisible === 'boolean') state.bottomVisible = saved.bottomVisible;
+    }
   } catch { /* Ignore stale or malformed local layout settings. */ }
   applyLayoutSizes();
 }
