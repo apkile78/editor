@@ -19,7 +19,7 @@ workerScope.onmessage = async (event) => {
   try {
     if (request.action === 'import') {
       if (request.file.size > 256 * 1024 * 1024) throw new Error('ZIP files are limited to 256 MiB.');
-      const zip = await JSZip.loadAsync(request.file, { checkCRC32: true });
+      const zip = await JSZip.loadAsync(request.file);
       const archiveEntries = Object.values(zip.files);
       if (archiveEntries.length > 10_000) throw new Error('ZIP contains more than 10,000 entries.');
       const entries: Array<{ path: string; directory: boolean; content?: Blob }> = [];
@@ -35,21 +35,29 @@ workerScope.onmessage = async (event) => {
         const folded = path.toLocaleLowerCase('en-US');
         if (paths.has(folded)) throw new Error('ZIP contains duplicate or case-colliding paths: ' + path);
         const kind = entry.dir ? 'directory' : 'file';
+        const permissions = (entry as typeof entry & { unixPermissions?: number | string }).unixPermissions;
+        const mode = typeof permissions === 'number' ? permissions : typeof permissions === 'string' ? Number.parseInt(permissions, 8) : 0;
+        if ((mode & 0o170000) === 0o120000) throw new Error('ZIP symbolic links are not supported: ' + path);
         paths.set(folded, kind);
         const metadata = (entry as unknown as { _data?: { compressedSize?: number; uncompressedSize?: number } })._data;
         const compressed = metadata?.compressedSize;
         const uncompressed = metadata?.uncompressedSize;
-        if (!entry.dir && typeof uncompressed === 'number' && Number.isFinite(uncompressed)) {
+        if (!entry.dir) {
+          if (typeof uncompressed !== 'number' || !Number.isFinite(uncompressed) || typeof compressed !== 'number' || !Number.isFinite(compressed)) {
+            throw new Error('ZIP entry has missing or invalid size metadata: ' + path);
+          }
           if (uncompressed > 128 * 1024 * 1024) throw new Error('A ZIP entry exceeds the 128 MiB safety limit: ' + path);
           totalUncompressed += uncompressed;
           if (totalUncompressed > 512 * 1024 * 1024) throw new Error('ZIP exceeds the 512 MiB uncompressed safety limit.');
-          if (typeof compressed === 'number' && Number.isFinite(compressed)) {
-            if (compressed === 0 && uncompressed > 0) throw new Error('ZIP contains an invalid compressed entry.');
-            if (compressed > 0 && uncompressed / compressed > 200) throw new Error('ZIP compression ratio exceeds the safety limit: ' + path);
-          }
+          if (compressed === 0 && uncompressed > 0) throw new Error('ZIP contains an invalid compressed entry.');
+          if (compressed > 0 && uncompressed / compressed > 200) throw new Error('ZIP compression ratio exceeds the safety limit: ' + path);
         }
         if (entry.dir) entries.push({ path, directory: true });
-        else entries.push({ path, directory: false, content: await entry.async('blob') });
+        else {
+          const content = await entry.async('blob');
+          if (content.size !== uncompressed) throw new Error('ZIP entry size does not match its directory metadata: ' + path);
+          entries.push({ path, directory: false, content });
+        }
       }
       for (const path of paths.keys()) {
         const parts = path.split('/');
