@@ -18,6 +18,7 @@ import { BrowserRuntime, checkRuntimeCapabilities, type RuntimeLogMessage, type 
 import { BrowserPreviewAdapter, RuntimeManager, WebAssemblyRuntimeAdapter } from './runtime/manager';
 import { commandExecutionNote, defaultProjectConfig, getProjectKindLabel, inferProjectConfig, loadProjectConfig, saveProjectConfig, type ProjectCommand, type ProjectConfig, type ProjectKind, type RuntimeTarget } from './core/project-config';
 import { CommandRegistry, ExtensionRegistry, WorkspaceLayoutStore, type WorkspaceKey, type WorkspaceLayoutSnapshot } from './workspace/workspace-manager';
+import { SandboxedExtensionManager, inspectExtensionPackage, type ExtensionPackagePermission } from './workspace/extension-host';
 
 const rootNode = document.querySelector<HTMLElement>('#app');
 if (!rootNode) throw new Error('Application root element is missing.');
@@ -67,6 +68,8 @@ const runtimeManager = new RuntimeManager();
 const workspaceLayouts = new WorkspaceLayoutStore();
 const commandRegistry = new CommandRegistry();
 const extensionRegistry = new ExtensionRegistry();
+const sandboxedExtensionManager = new SandboxedExtensionManager(commandRegistry);
+let pendingExtensionFile: File | undefined;
 runtimeManager.register(new BrowserPreviewAdapter(async (request) => {
   if (request.action === 'browser-preview') {
     if (!state.files.some((file) => file.kind === 'file' && /\.html?$/i.test(file.path))) throw new Error('This project has no HTML entry file.');
@@ -1094,10 +1097,22 @@ function showWorkspaceLayoutsDialog(): void {
  modalRoot.querySelectorAll<HTMLButtonElement>('[data-profile-delete]').forEach(b=>b.addEventListener('click',()=>{workspaceLayouts.deleteProfile(b.dataset.profileDelete??'');showWorkspaceLayoutsDialog();}));
 }
 function applyWorkspaceSnapshot(s:WorkspaceLayoutSnapshot):void{layoutSizes.sidebar=Math.min(480,Math.max(180,s.sidebarWidth));layoutSizes.inspector=Math.min(440,Math.max(200,s.inspectorWidth));layoutSizes.bottom=Math.min(Math.round(window.innerHeight*.55),Math.max(92,s.bottomHeight));state.bottomVisible=s.bottomVisible;applyLayoutSizes();void setWorkspace(s.activeWorkspace);}
-function showExtensionsDialog():void{
- const items=extensionRegistry.list();
- modal(`<div class="modal-header"><div><div class="eyebrow">EXTENSIBILITY</div><h2>Extensions</h2><p>Editor now has a typed extension registration and permission contract. External package loading is not enabled in this release.</p></div><button class="modal-close" data-modal-close>×</button></div><div class="extension-security-note"><strong>Permission boundary</strong><span>Extensions declare project read/write, UI panel, command, network, or runtime execution access. Activation requires explicit grants. No extension code is downloaded or executed automatically.</span></div><div class="extension-list">${items.length?items.map(x=>`<div class="extension-row"><strong>${safeText(x.manifest.name)}</strong><span>${safeText(x.manifest.id)} · v${safeText(x.manifest.version)} · ${x.active?'Active':'Registered'}</span><small>${safeText(x.manifest.description)}</small></div>`).join(''):'<div class="workspace-profile-empty">No extensions are installed. This release establishes the API foundation; reviewed installation and isolation are later work.</div>'}</div><div class="modal-footer"><span class="privacy-note">No network or project access granted</span><button class="secondary-button" data-modal-close>Close</button></div>`);
+async function showExtensionsDialog(): Promise<void> {
+ const [items, packages] = await Promise.all([Promise.resolve(extensionRegistry.list()), sandboxedExtensionManager.list()]);
+ const coreRows = items.map(item => `<div class="extension-row"><strong>${safeText(item.manifest.name)}</strong><span>${safeText(item.manifest.id)} · v${safeText(item.manifest.version)} · ${item.active ? 'Active' : 'Registered'} · Core API</span><small>${safeText(item.manifest.description)}</small></div>`).join('');
+ const packageRows = packages.map(item => `<div class="extension-row"><strong>${safeText(item.manifest.name)}</strong><span>${safeText(item.manifest.id)} · v${safeText(item.manifest.version)} · Sandboxed package · ${item.active ? 'Active' : 'Disabled'}</span><small>${safeText(item.manifest.description)}</small><small>Granted: ${item.grantedPermissions.length ? item.grantedPermissions.map(safeText).join(', ') : 'No capabilities'} · Requested: ${item.manifest.permissions.map(safeText).join(', ') || 'None'}</small><div class="extension-package-actions">${item.enabled ? `<button class="tool-button" data-action="extension-disable" data-extension-id="${safeText(item.manifest.id)}">Disable</button>` : `<button class="tool-button" data-action="extension-enable" data-extension-id="${safeText(item.manifest.id)}">Enable</button>`}<button class="tool-button" data-action="extension-remove" data-extension-id="${safeText(item.manifest.id)}">Remove</button></div></div>`).join('');
+ modal(`<div class="modal-header"><div><div class="eyebrow">EXTENSIBILITY</div><h2>Extensions</h2><p>Install local extension packages. External code runs in an isolated, opaque-origin iframe.</p></div><button class="modal-close" data-modal-close>×</button></div><div class="extension-security-note"><strong>Permission boundary</strong><span>Packages can register command-palette actions and may receive HTTPS/WSS network access only when explicitly granted. They do not receive Editor project storage, DOM access, UI panel injection, or runtime execution APIs. Review package source before installation.</span></div><div class="extension-list">${coreRows}${packageRows || (!coreRows ? '<div class="workspace-profile-empty">No extensions are installed yet.</div>' : '')}</div><div class="modal-footer"><span class="privacy-note">Packages are stored locally in this browser</span><button class="secondary-button" data-action="install-extension">Install ZIP package</button><button class="secondary-button" data-modal-close>Close</button></div>`);
  modalRoot.querySelectorAll<HTMLElement>('[data-modal-close]').forEach(b=>b.addEventListener('click',closeModal));
+}
+function showExtensionInstallReview(file: File, manifest: Awaited<ReturnType<typeof inspectExtensionPackage>>['manifest']): void {
+ pendingExtensionFile = file;
+ const permissionLabels: Record<ExtensionPackagePermission, string> = {
+  commands: 'Register commands in Editor’s command palette',
+  network: 'Make outgoing HTTPS/WSS network requests',
+ };
+ const permissionRows = manifest.permissions.map(permission => `<label class="extension-permission-option"><input type="checkbox" data-extension-permission value="${permission}"><span><strong>${permission}</strong><small>${permissionLabels[permission]}</small></span></label>`).join('');
+ modal(`<div class="modal-header"><div><div class="eyebrow">PACKAGE REVIEW</div><h2>Install ${safeText(manifest.name)}?</h2><p>${safeText(manifest.id)} · v${safeText(manifest.version)}</p></div><button class="modal-close" data-modal-close>×</button></div><p>${safeText(manifest.description)}</p><div class="extension-security-note"><strong>Untrusted code</strong><span>The package will execute in a sandboxed iframe. Only selected capabilities will be granted. No project files or Editor storage are exposed to it.</span></div><div class="extension-permission-list">${permissionRows || '<div class="workspace-profile-empty">This package requests no host capabilities.</div>'}</div><div class="modal-footer"><span class="privacy-note">All grants start unchecked</span><button class="secondary-button" data-modal-close>Cancel</button><button class="primary-button" data-action="confirm-install-extension">Install</button></div>`);
+ modalRoot.querySelectorAll<HTMLElement>('[data-modal-close]').forEach(b=>b.addEventListener('click',()=>{pendingExtensionFile=undefined;closeModal();}));
 }
 function registerCoreCommands():void{
  const commands=[
@@ -2608,7 +2623,7 @@ function bindEvents(): void {
     const actionButton = target.closest<HTMLElement>('[data-action]');
     if (actionButton) {
       const action = actionButton.dataset.action;
-      if (actionButton.closest('.modal-card') && action !== 'game-add-sprite-confirm' && action !== 'search-run' && action !== 'search-replace' && action !== 'history-checkpoint' && action !== 'persist-storage') closeModal();
+      if (actionButton.closest('.modal-card') && action !== 'game-add-sprite-confirm' && action !== 'search-run' && action !== 'search-replace' && action !== 'history-checkpoint' && action !== 'persist-storage' && action !== 'confirm-install-extension') closeModal();
       if (action === 'new-project') void showNewProjectDialog();
       else if (action === 'game-add-sprite') void showGameSpritePicker();
       else if (action === 'run-game') void startGameRuntime();
@@ -2647,7 +2662,18 @@ function bindEvents(): void {
       else if (action === 'settings') void showProjectSettings();
       else if (action === 'command-palette') showCommandPalette();
       else if (action === 'workspace-layouts') showWorkspaceLayoutsDialog();
-      else if (action === 'extensions') showExtensionsDialog();
+      else if (action === 'extensions') void showExtensionsDialog();
+      else if (action === 'install-extension') el<HTMLInputElement>('#extension-package-input').click();
+      else if (action === 'confirm-install-extension') {
+        const file = pendingExtensionFile;
+        const grants = Array.from(modalRoot.querySelectorAll<HTMLInputElement>('[data-extension-permission]:checked')).map(input => input.value as ExtensionPackagePermission);
+        pendingExtensionFile = undefined;
+        closeModal();
+        if (file) void sandboxedExtensionManager.install(file, grants).then(() => { toast('Extension installed and activated in its sandbox.'); return showExtensionsDialog(); }).catch(error => toast(error instanceof Error ? error.message : 'Could not install extension.', 'error'));
+      }
+      else if (action === 'extension-enable' && actionButton.dataset.extensionId) void sandboxedExtensionManager.enable(actionButton.dataset.extensionId).then(() => { toast('Extension enabled.'); return showExtensionsDialog(); }).catch(error => toast(error instanceof Error ? error.message : 'Could not enable extension.', 'error'));
+      else if (action === 'extension-disable' && actionButton.dataset.extensionId) void sandboxedExtensionManager.disable(actionButton.dataset.extensionId).then(() => { toast('Extension disabled.'); return showExtensionsDialog(); }).catch(error => toast(error instanceof Error ? error.message : 'Could not disable extension.', 'error'));
+      else if (action === 'extension-remove' && actionButton.dataset.extensionId) { const id = actionButton.dataset.extensionId; if (window.confirm('Remove this extension package from this browser?')) void sandboxedExtensionManager.remove(id).then(() => { toast('Extension removed.'); return showExtensionsDialog(); }).catch(error => toast(error instanceof Error ? error.message : 'Could not remove extension.', 'error')); }
       else if (action === 'project-setup') void showProjectSetupDialog();
       else if (action === 'save-folder') void handleSaveFolder();
       else if (action === 'delete-file') void removeSelectedFile();
@@ -2685,6 +2711,18 @@ function bindEvents(): void {
     void handleZipImport(input.files?.[0]);
     input.value = '';
   });
+  el<HTMLInputElement>('#extension-package-input').addEventListener('change', async (event) => {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    try {
+      const inspected = await inspectExtensionPackage(file);
+      showExtensionInstallReview(file, inspected.manifest);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Could not inspect extension package.', 'error');
+    }
+  });
   el<HTMLInputElement>('#files-input').addEventListener('change', (event) => {
     const input = event.target as HTMLInputElement;
     void handleFilesImport(Array.from(input.files ?? []));
@@ -2703,6 +2741,7 @@ function bindEvents(): void {
 async function bootstrap(): Promise<void> {
   bindEvents();
   try {
+    await sandboxedExtensionManager.restore().catch(error => log(error instanceof Error ? error.message : 'Installed extensions could not be restored.', 'warn'));
     if ('serviceWorker' in navigator && import.meta.env.PROD) {
       const workerUrl = new URL('./sw.js', document.baseURI);
       void navigator.serviceWorker.register(workerUrl).catch(() => log('Offline worker could not be registered in this context.'));
