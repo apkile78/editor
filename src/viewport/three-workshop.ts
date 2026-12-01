@@ -382,6 +382,7 @@ export class ThreeWorkshop {
       if (record.parentId === null) mesh.add(bone);
       else byId.get(record.parentId)!.add(bone);
     });
+    mesh.frustumCulled = false;
     mesh.updateMatrixWorld(true);
     mesh.bind(new THREE.Skeleton(bones));
     mesh.userData.rigDefinition = structuredClone(rig);
@@ -457,7 +458,7 @@ export class ThreeWorkshop {
         id: String(bone.userData.editorBoneId),
         name: bone.name,
         parentId: (this.selected!.userData.rigDefinition as RigDefinition).bones.find((item) => item.id === bone.userData.editorBoneId)?.parentId ?? null,
-        rotation: [bone.rotation.x, bone.rotation.y, bone.rotation.z],
+        rotation: [bone.rotation.x, bone.rotation.y, bone.rotation.z] as [number, number, number],
       })),
       selectedBoneId: this.selectedBoneId,
     };
@@ -639,7 +640,7 @@ export class ThreeWorkshop {
         color: `#${(mesh.material as THREE.MeshStandardMaterial).color.getHexString()}`,
         ...(mesh.userData.materialGraph ? { materialGraph: mesh.userData.materialGraph as MaterialGraph } : {}),
         ...(mesh.userData.meshData ? { meshData: mesh.userData.meshData as EditableMeshData } : {}),
-        ...(mesh instanceof THREE.SkinnedMesh && mesh.userData.rigDefinition ? { rig: { ...(mesh.userData.rigDefinition as RigDefinition), bones: mesh.skeleton.bones.map((bone) => ({ id: String(bone.userData.editorBoneId), name: bone.name, parentId: (mesh.userData.rigDefinition as RigDefinition).bones.find((record) => record.id === bone.userData.editorBoneId)?.parentId ?? null, position: [bone.position.x, bone.position.y, bone.position.z], rotation: [bone.rotation.x, bone.rotation.y, bone.rotation.z] })) } } : {}),
+        ...(mesh instanceof THREE.SkinnedMesh && mesh.userData.rigDefinition ? { rig: { ...(mesh.userData.rigDefinition as RigDefinition), bones: mesh.skeleton.bones.map((bone) => ({ id: String(bone.userData.editorBoneId), name: bone.name, parentId: (mesh.userData.rigDefinition as RigDefinition).bones.find((record) => record.id === bone.userData.editorBoneId)?.parentId ?? null, position: [bone.position.x, bone.position.y, bone.position.z] as [number, number, number], rotation: [bone.rotation.x, bone.rotation.y, bone.rotation.z] as [number, number, number] })) } } : {}),
       })),
     };
   }
