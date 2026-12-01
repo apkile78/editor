@@ -1,5 +1,11 @@
 # Editor
 
+## Visual Programming & Node Graphs (0.23.0)
+
+Node Studio introduces a reusable, versioned graph document and typed node registry for visual data-flow workflows. The starter graph includes numeric constants, Add, Multiply, Clamp, and Output nodes; nodes can be moved, connected through typed ports, edited, deleted, and evaluated in dependency order. Graphs are saved in the project at `graphs/main.graph.json` and can be imported/exported as JSON.
+
+Graph validation checks node and link identity, port compatibility, single-input connections, and cycles before evaluation. The evaluator uses an explicit node-definition registry—no dynamic code evaluation or arbitrary script execution. This is a general-purpose foundation intended to be extended by materials, game logic, animation, and procedural tools; domain-specific nodes and execution-flow graphs are not included yet.
+
 ## Visual Design & UI Construction (0.22.0)
 
 Visual Studio adds a project-persisted interface design canvas. Create and arrange text, buttons, shapes, cards, containers, and image placeholders; select and drag layers; resize objects directly on the canvas; edit geometry, fill/text colors, typography, and corner radius in the inspector; and switch between desktop, laptop, tablet, and mobile artboards. Save selected elements as reusable project-local components, define color tokens, and export a standalone HTML/CSS pair into `design-export/`.
