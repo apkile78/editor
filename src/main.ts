@@ -12,6 +12,7 @@ import { createBlankProject, createDirectory, createFile, createGameProject, cre
 import { applyTextEdit, createFileVersion, deleteRecoveryDraft, deleteProject as deleteStoredProject, getFile, getFileVersion, getFiles, getProject, getProjectStorageStats, getRecoveryDraft, getFolderHandle, getTextEditHistory, getProjectOperationHistory, clearProjectOperationHistory, listFileVersions, listProjects, putRecoveryDraft } from './core/storage';
 import { searchProject, replaceInProject, type SearchMatch } from './core/search';
 import { BrowserRuntime, checkRuntimeCapabilities, type RuntimeLogMessage, type RuntimeProjectFile } from './runtime/browser-runtime';
+import { BrowserPreviewAdapter, RuntimeManager, WebAssemblyRuntimeAdapter } from './runtime/manager';
 import { commandExecutionNote, defaultProjectConfig, getProjectKindLabel, inferProjectConfig, loadProjectConfig, saveProjectConfig, type ProjectCommand, type ProjectConfig, type ProjectKind, type RuntimeTarget } from './core/project-config';
 
 const rootNode = document.querySelector<HTMLElement>('#app');
@@ -56,6 +57,20 @@ const state: {
   treeNodes: TreeNode[];
   treeRows: VisibleTreeItem[];
 } = { files: [], openTabs: [], workspace: 'code', splitVisible: false, collapsed: new Set(), bottomVisible: true, bottomMode: 'output', treeNodes: [], treeRows: [], sceneSaveTimers: new Map(), gameSaveTimers: new Map(), pendingGameWrites: new Map(), gameRuntimeStarting: false, fileSaveTimers: new Map(), pendingFileWrites: new Map(), pendingSceneWrites: new Map(), draftSaveTimers: new Map(), recoveryWrites: new Map() };
+const runtimeManager = new RuntimeManager();
+runtimeManager.register(new BrowserPreviewAdapter(async (request) => {
+  if (request.action === 'browser-preview') {
+    if (!state.files.some((file) => file.kind === 'file' && /\.html?$/i.test(file.path))) throw new Error('This project has no HTML entry file.');
+    await setWorkspace('code'); closeModal(); openPreviewPane(); void runPreview();
+    return { status: 'started', message: 'Sandboxed browser preview requested.' };
+  }
+  if (request.action === 'game-playtest') {
+    await setWorkspace('game'); closeModal(); await startGameRuntime();
+    return { status: 'started', message: 'Built-in 2D playtest started.' };
+  }
+  throw new Error('Choose a supported browser action before launching this project.');
+}));
+runtimeManager.register(new WebAssemblyRuntimeAdapter());
 
 const codeHost = el<HTMLDivElement>('#code-editor-host');
 const splitCodeHost = el<HTMLDivElement>('#code-editor-split-host');
@@ -1099,7 +1114,7 @@ function renderProjectCommandRows(commands: ProjectCommand[]): string {
   return commands.map((command) => `<div class="project-command-row" data-command-row data-command-id="${safeText(command.id)}">
     <input class="text-field command-label" data-command-label aria-label="Command label" value="${safeText(command.label)}" placeholder="Label" />
     <input class="text-field command-value" data-command-value aria-label="Command" value="${safeText(command.command)}" placeholder="e.g. npm run build" />
-    <select class="text-field command-target" data-command-target aria-label="Execution target"><option value="browser" ${command.target === 'browser' ? 'selected' : ''}>Browser</option><option value="local" ${command.target === 'local' ? 'selected' : ''}>Local</option><option value="remote" ${command.target === 'remote' ? 'selected' : ''}>Remote</option></select>
+    <select class="text-field command-target" data-command-target aria-label="Execution target"><option value="browser" ${command.target === 'browser' ? 'selected' : ''}>Browser</option><option value="wasm" ${command.target === 'wasm' ? 'selected' : ''}>WebAssembly</option><option value="local" ${command.target === 'local' ? 'selected' : ''}>Local</option><option value="remote" ${command.target === 'remote' ? 'selected' : ''}>Remote</option></select>
     <button class="secondary-button" data-command-remove type="button" title="Remove command">×</button>
   </div>`).join('');
 }
@@ -1108,12 +1123,15 @@ async function showProjectSetupDialog(): Promise<void> {
   if (!state.project) { toast('Open a project first.', 'error'); return; }
   const project = state.project;
   const config = state.projectConfig ?? await loadProjectConfig(project, state.files);
+  const runtimeRows = await runtimeManager.inspect();
+  const runtimeSummary = runtimeRows.map((runtime) => '<div class="project-command-summary"><div><strong>' + safeText(runtime.label) + ' · ' + (runtime.available ? 'Available' : 'Not connected') + '</strong><small>' + safeText(runtime.message) + '</small></div></div>').join('');
   const commandRows = config.commands.map((command) => `<div class="project-command-summary"><div><strong>${safeText(command.label)}</strong><code>${safeText(command.command || 'No command configured')}</code><small>${safeText(commandExecutionNote(command))}</small></div><button class="secondary-button" data-run-command="${safeText(command.id)}">${command.action ? 'Run' : 'Copy'}</button></div>`).join('');
   modal(`<div class="modal-header"><div><div class="eyebrow">UNIVERSAL PROJECT SYSTEM</div><h2>${safeText(project.name)}</h2><p>Project profile, languages, frameworks, runtime, and toolchain commands. Any file and language can coexist in this project.</p></div><button class="modal-close" data-modal-close>×</button></div>
     <div class="project-profile-summary"><span class="project-profile-kind">${safeText(getProjectKindLabel(config.kind))}</span><span>${safeText(config.runtimeTarget.toUpperCase())} TARGET</span><span>${config.languages.length} LANGUAGES</span><span>${config.frameworks.length} FRAMEWORKS</span></div>
     <label class="field-label" for="profile-kind">Project profile</label><select class="text-field" id="profile-kind"><option value="custom">Custom / anything</option><option value="web">Web application</option><option value="game">Game</option><option value="node">Node.js application</option><option value="python">Python project</option><option value="library">Library / package</option><option value="api">API / backend</option><option value="native">Native application</option><option value="engine">Engine / simulation</option><option value="data">Data / research</option></select>
     <label class="field-label" for="profile-description">Description</label><textarea class="text-field project-description-input" id="profile-description" rows="2">${safeText(config.description)}</textarea>
     <div class="project-form-grid"><div><label class="field-label" for="profile-primary-language">Primary language</label><input class="text-field" id="profile-primary-language" value="${safeText(config.primaryLanguage)}" /></div><div><label class="field-label" for="profile-languages">Languages (comma-separated)</label><input class="text-field" id="profile-languages" value="${safeText(config.languages.join(', '))}" /></div><div><label class="field-label" for="profile-frameworks">Frameworks / tools</label><input class="text-field" id="profile-frameworks" value="${safeText(config.frameworks.join(', '))}" placeholder="React, Phaser, Bevy…" /></div><div><label class="field-label" for="profile-runtime">Execution target</label><select class="text-field" id="profile-runtime"><option value="none">None / metadata only</option><option value="browser">Browser</option><option value="wasm">WebAssembly</option><option value="local">Local toolchain</option><option value="remote">Remote executor</option></select></div><div class="full-span"><label class="field-label" for="profile-entry">Entry file or folder</label><input class="text-field" id="profile-entry" value="${safeText(config.entryFile)}" placeholder="src/main.ts" /></div><div class="full-span"><label class="field-label" for="profile-workspace">Default workspace when this project opens</label><select class="text-field" id="profile-workspace"><option value="code">Code Studio</option><option value="assets">Asset Studio</option><option value="visual">Visual Studio</option><option value="game">Game Studio</option><option value="model3d">3D Workshop</option></select></div></div>
+    <div class="project-commands-heading"><div><strong>Execution environments</strong><small>Detected browser support and registered adapters. Detection does not grant extra permissions.</small></div></div><div class="project-available-commands"><strong>Runtime availability</strong>${runtimeSummary}</div>
     <div class="project-commands-heading"><div><strong>Build, run, and test commands</strong><small>Commands are metadata until an appropriate executor is connected.</small></div><button class="secondary-button" data-add-command type="button">＋ Add command</button></div>
     <div id="project-command-editor">${renderProjectCommandRows(config.commands)}</div>
     <div class="project-available-commands"><strong>Current command profiles</strong>${commandRows || '<small>No commands configured yet.</small>'}</div>
@@ -1188,27 +1206,16 @@ async function showProjectSetupDialog(): Promise<void> {
 }
 
 async function runProjectCommand(command: ProjectCommand): Promise<void> {
-  if (command.action === 'browser-preview') {
-    closeModal();
-    if (!state.files.some((file) => file.kind === 'file' && /\.html?$/i.test(file.path))) {
-      toast('This project has no HTML entry file. Configure an entry file or add an HTML document.', 'error');
-      return;
-    }
-    await setWorkspace('code');
-    openPreviewPane();
-    void runPreview();
-    return;
-  }
-  if (command.action === 'game-playtest') {
-    closeModal();
-    await setWorkspace('game');
-    await startGameRuntime();
+  if (command.action === 'browser-preview' || command.action === 'game-playtest') {
+    try {
+      await runtimeManager.execute({ target: 'browser', projectId: state.project?.id ?? '', projectName: state.project?.name ?? 'Untitled project', entryFile: state.projectConfig?.entryFile, action: command.action });
+    } catch (error) { toast(error instanceof Error ? error.message : 'The browser runtime could not launch this action.', 'error'); }
     return;
   }
   if (!command.command) { toast('Configure a command first.', 'error'); return; }
   try {
     await navigator.clipboard.writeText(command.command);
-    toast(`Copied ${command.label}. ${command.target === 'local' ? 'A local executor is required to run it.' : 'A remote executor is required to run it.'}`);
+    toast(`Copied ${command.label}. ${command.target === 'local' ? 'A local executor is required to run it.' : command.target === 'wasm' ? 'WebAssembly command execution is not enabled yet.' : 'A remote executor is required to run it.'}`);
   } catch {
     window.prompt(`Copy this ${command.target} command into the matching executor:`, command.command);
   }

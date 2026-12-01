@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.0 — Universal Execution Environment Foundation
+
+- Added a shared runtime adapter contract and registry for browser, WebAssembly, local, and remote execution targets.
+- Routed existing sandboxed Browser Preview and 2D Playtest actions through the explicit browser adapter.
+- Added non-invasive browser capability detection for WebAssembly, WebGL2, WebGPU, secure context, workers, OffscreenCanvas, File System Access, OPFS, Web Audio, and WebCodecs.
+- Added a WebAssembly module preparation adapter that compiles and reports imports/exports without instantiating guest code or invoking exports.
+- Added WebAssembly as an explicit project command target; command metadata is not execution.
+- Preserved static GitHub Pages compatibility; no native shell, local executor, remote service, or backend is bundled.
+
 ## 0.13.1 — Product Vision Documentation
 
 - Added `VISION.md`, a repository-level product vision describing Editor as an open-ended, browser-native environment for software and creative development.

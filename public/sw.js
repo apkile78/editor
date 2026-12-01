@@ -1,4 +1,4 @@
-const CACHE_NAME = 'editor-shell-v14';
+const CACHE_NAME = 'editor-shell-v15';
 const scopeUrl = self.registration.scope;
 const APP_INDEX = new URL('./index.html', scopeUrl).href;
 const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg', './sw.js', './asset-manifest.json']

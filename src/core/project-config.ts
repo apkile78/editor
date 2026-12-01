@@ -6,7 +6,7 @@ export const PROJECT_CONFIG_PATH = '.editor/project.json';
 
 export type ProjectKind = 'custom' | 'web' | 'game' | 'node' | 'python' | 'library' | 'api' | 'native' | 'engine' | 'data';
 export type RuntimeTarget = 'browser' | 'wasm' | 'local' | 'remote' | 'none';
-export type ProjectCommandTarget = 'browser' | 'local' | 'remote';
+export type ProjectCommandTarget = 'browser' | 'wasm' | 'local' | 'remote';
 export type BuiltInProjectAction = 'browser-preview' | 'game-playtest';
 
 export interface ProjectCommand {
@@ -65,7 +65,7 @@ function normalizeCommand(value: unknown): ProjectCommand | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const item = value as Record<string, unknown>;
   const id = stringValue(item.id, 'custom', 40);
-  const target = item.target === 'browser' || item.target === 'remote' ? item.target : 'local';
+  const target = item.target === 'browser' || item.target === 'wasm' || item.target === 'remote' ? item.target : 'local';
   const action = item.action === 'browser-preview' || item.action === 'game-playtest' ? item.action : undefined;
   return {
     id,
@@ -247,6 +247,7 @@ export function commandExecutionNote(command: ProjectCommand): string {
   if (command.action === 'browser-preview') return 'Runs in Editor’s isolated browser preview.';
   if (command.action === 'game-playtest') return 'Runs in Editor’s built-in 2D playtest.';
   if (command.target === 'browser') return 'Requires a browser executor or a supported in-page action.';
+  if (command.target === 'wasm') return 'WebAssembly modules can be compiled in-browser; guest execution is not enabled yet.';
   if (command.target === 'local') return 'Requires a local executor with the listed tools installed.';
   if (command.target === 'remote') return 'Requires a remote build or execution service.';
   return 'No matching browser executor is connected yet. The command is saved as project metadata only.';
