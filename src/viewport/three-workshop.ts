@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import type { SceneDocument, SceneObjectRecord } from '../core/types';
 import { createEditableCube, extrudeMeshFace, moveMeshVertex, toBufferGeometry, validateEditableMesh, type EditableMeshData } from './mesh-model';
+import { createDefaultMaterialGraph, evaluateMaterialGraph, updatePbrNode, validateMaterialGraph, type MaterialGraph, type PbrMaterialValues } from './material-graph';
 
 export interface SelectionInfo {
   id: string;
@@ -148,10 +149,42 @@ export class ThreeWorkshop {
     return geometry;
   }
 
+  private createMaterial(graph?: MaterialGraph, fallbackColor = '#7f9ed1', fallbackRoughness = 0.62, fallbackMetalness = 0.05): THREE.MeshStandardMaterial {
+    const material = new THREE.MeshStandardMaterial({ color: fallbackColor, roughness: fallbackRoughness, metalness: fallbackMetalness });
+    if (graph && validateMaterialGraph(graph).length === 0) this.applyMaterialGraph(material, graph);
+    return material;
+  }
+
+  private applyMaterialGraph(material: THREE.MeshStandardMaterial, graph: MaterialGraph): void {
+    const values = evaluateMaterialGraph(graph);
+    material.color.set(values.color);
+    material.roughness = values.roughness;
+    material.metalness = values.metalness;
+    material.needsUpdate = true;
+  }
+
+  getSelectedMaterial(): PbrMaterialValues | undefined {
+    if (!this.selected) return undefined;
+    const graph = this.selected.userData.materialGraph as MaterialGraph | undefined;
+    return graph && validateMaterialGraph(graph).length === 0 ? evaluateMaterialGraph(graph) : { color: `#${(this.selected.material as THREE.MeshStandardMaterial).color.getHexString()}`, roughness: (this.selected.material as THREE.MeshStandardMaterial).roughness, metalness: (this.selected.material as THREE.MeshStandardMaterial).metalness };
+  }
+
+  updateSelectedMaterial(values: Partial<PbrMaterialValues>): void {
+    if (!this.selected) throw new Error('Select an object before editing its material.');
+    const material = this.selected.material as THREE.MeshStandardMaterial;
+    const current = this.selected.userData.materialGraph as MaterialGraph | undefined;
+    const graph = current ? updatePbrNode(current, values) : updatePbrNode(createDefaultMaterialGraph({ color: `#${material.color.getHexString()}`, roughness: material.roughness, metalness: material.metalness }), values);
+    const validation = validateMaterialGraph(graph);
+    if (validation.length) throw new Error(validation.join(' '));
+    this.applyMaterialGraph(material, graph);
+    this.selected.userData.materialGraph = graph;
+    this.emitChange();
+  }
+
   addEditableCube(): void {
     const data = createEditableCube();
     const id = crypto.randomUUID();
-    const mesh = new THREE.Mesh(this.makeEditableGeometry(data), new THREE.MeshStandardMaterial({ color: '#7f9ed1', roughness: 0.62, metalness: 0.05 }));
+    const mesh = new THREE.Mesh(this.makeEditableGeometry(data), this.createMaterial());
     this.applyWireframe(mesh);
     mesh.name = 'Editable Cube';
     mesh.userData.editorId = id;
@@ -193,7 +226,7 @@ export class ThreeWorkshop {
     else geometry = new THREE.BoxGeometry(1.25, 1.25, 1.25);
     const id = crypto.randomUUID();
     const name = type === 'box' ? 'Cube' : type === 'sphere' ? 'Sphere' : 'Plane';
-    const material = new THREE.MeshStandardMaterial({ color: type === 'plane' ? '#82a4dc' : '#7f9ed1', roughness: 0.62, metalness: 0.05 });
+    const material = this.createMaterial(undefined, type === 'plane' ? '#82a4dc' : '#7f9ed1');
     const mesh = new THREE.Mesh(geometry, material);
     this.applyWireframe(mesh);
     mesh.name = name;
@@ -293,7 +326,8 @@ export class ThreeWorkshop {
       else if (item.type === 'sphere') geometry = new THREE.SphereGeometry(0.7, 24, 16);
       else if (item.type === 'plane') geometry = new THREE.PlaneGeometry(2, 2);
       else geometry = new THREE.BoxGeometry(1.25, 1.25, 1.25);
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: item.color, roughness: 0.62 }));
+      const mesh = new THREE.Mesh(geometry, this.createMaterial(item.materialGraph, item.color, 0.62, 0));
+      if (item.materialGraph && validateMaterialGraph(item.materialGraph).length === 0) mesh.userData.materialGraph = item.materialGraph;
       this.applyWireframe(mesh);
       mesh.name = item.name;
       mesh.userData.editorId = item.id;
@@ -320,6 +354,7 @@ export class ThreeWorkshop {
         rotation: [mesh.rotation.x, mesh.rotation.y, mesh.rotation.z],
         scale: [mesh.scale.x, mesh.scale.y, mesh.scale.z],
         color: `#${(mesh.material as THREE.MeshStandardMaterial).color.getHexString()}`,
+        ...(mesh.userData.materialGraph ? { materialGraph: mesh.userData.materialGraph as MaterialGraph } : {}),
         ...(mesh.userData.meshData ? { meshData: mesh.userData.meshData as EditableMeshData } : {}),
       })),
     };

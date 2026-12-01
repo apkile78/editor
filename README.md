@@ -1,5 +1,9 @@
 # Editor
 
+## Materials and Node Editor (0.18.0)
+
+3D Studio now supports a compact PBR material graph with Base Color, Roughness, and Metalness inputs connected to a Material Output node. Material edits update the Three.js standard material and are persisted as optional scene-object graph data. Legacy scenes without material graphs continue to load. The current node graph is a fixed, validated PBR-to-output workflow; arbitrary node creation, shader compilation, texture nodes, and graph rearrangement are not included yet.
+
 ## Mesh Modeling (0.17.0)
 
 3D Studio now supports editable polygon-mesh cubes with persisted vertex/face topology, topology validation, direct vertex-coordinate editing, and a first face-extrusion operation. Existing primitive scene objects remain readable; mesh topology is stored as optional scene-object data. This is an initial modeling foundation, not a complete vertex/edge/face selection or professional mesh-editing suite.
@@ -15,7 +19,7 @@ Editor now includes locally saved workspace layout profiles, a searchable comman
 
 > **Product direction:** Editor is intended to become a universal, browser-native environment for software and creative development. Read the full [Product Vision](VISION.md) for its goals, principles, architecture direction, and long-term roadmap.
 
-**Editor** is a local-first, browser-native development and creation environment. This repository is the clean rebuild, with the universal execution foundation (0.14.0), workspace and extension contracts (0.15.0), and advanced 3D viewport navigation (0.16.0). The browser-first, local-first model remains central. The earlier Orbit prototype is a feature reference only; its implementation is not carried forward.
+**Editor** is a local-first, browser-native development and creation environment. This repository is the clean rebuild, with the universal execution foundation (0.14.0), workspace and extension contracts (0.15.0), advanced 3D viewport navigation (0.16.0), editable mesh foundations (0.17.0), and PBR material graphs (0.18.0). The browser-first, local-first model remains central. The earlier Orbit prototype is a feature reference only; its implementation is not carried forward.
 
 ## Universal Execution Environment 0.14.0
 

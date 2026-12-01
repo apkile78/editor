@@ -585,3 +585,24 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent-stro
 #workspace-tools [data-scene-action].selected{border-color:#5874a0;background:#27354b;color:#d5e4ff}
 .three-canvas{cursor:crosshair}
 @media(max-width:1050px){.scene-view-select{max-width:92px}#workspace-tools [data-scene-action]{padding-inline:5px}}
+
+
+/* 0.18 material inspector and compact node graph */
+.material-editor { border-top: 1px solid var(--border-soft); padding-top: 13px; }
+.material-control { display: grid; gap: 6px; margin: 11px 0; color: var(--muted); font-size: 11px; }
+.material-control label { display: flex; justify-content: space-between; align-items: center; }
+.material-control output { color: var(--text); font-family: var(--font-mono); }
+.material-control input[type="color"] { width: 100%; height: 30px; padding: 2px; border: 1px solid var(--border); border-radius: 5px; background: var(--panel-raised); }
+.material-control input[type="range"] { width: 100%; accent-color: var(--accent-strong); }
+.node-editor { margin-top: 16px; border: 1px solid var(--border); border-radius: 7px; background: #131821; overflow: hidden; }
+.node-editor-heading { display: flex; justify-content: space-between; padding: 8px 9px; border-bottom: 1px solid var(--border); color: #9eabc0; font-size: 9px; font-weight: 700; letter-spacing: .8px; }
+.node-editor-heading span { color: var(--faint); font-family: var(--font-mono); }
+.node-graph-canvas { display: grid; grid-template-columns: minmax(0,1fr) 34px minmax(0,1fr); align-items: center; gap: 3px; padding: 10px 7px; }
+.material-node { min-width: 0; padding: 8px 6px; border: 1px solid #536b94; border-radius: 5px; background: #202b3d; display: grid; gap: 6px; }
+.material-node strong { color: #dce7fb; font-size: 10px; }
+.material-node small { color: #9baac2; font-size: 9px; line-height: 1.4; }
+.material-node i { padding-top: 5px; border-top: 1px solid #43536e; color: #9ec0f8; font-size: 9px; font-style: normal; }
+.material-node.output-node { border-color: #607a6c; background: #202e2a; }
+.material-node.output-node i { color: #a8d5b9; }
+.node-link { overflow: hidden; color: #8ca5cf; font-family: var(--font-mono); font-size: 12px; text-align: center; }
+.node-editor-note { padding: 0 9px 9px; color: var(--faint); font-size: 9px; line-height: 1.5; }
