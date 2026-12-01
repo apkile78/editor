@@ -138,7 +138,9 @@ async function flushVisualSave(projectId: string): Promise<void> {
   if (!pendingVisualSave || pendingVisualSave.projectId !== projectId) return;
   const pending = pendingVisualSave;
   pendingVisualSave = undefined;
+  const existing = await getFile(projectId, 'design/design.json');
   await saveTextFile(projectId, 'design/design.json', JSON.stringify(pending.document, null, 2));
+  if (!existing && state.project?.id === projectId) await refreshProject();
   if (state.project?.id === projectId) setStatus('Design saved');
 }
 
