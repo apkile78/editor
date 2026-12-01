@@ -110,15 +110,20 @@ function encodeBase64Utf8(value: string): string {
 export async function inspectExtensionPackage(file: File): Promise<{ manifest: ExtensionPackageManifest; source: string }> {
   if (file.size > MAX_PACKAGE_BYTES) throw new Error('Extension packages are limited to 16 MiB.');
   const validated = await validateProjectArchiveEntries(await readZipInWorker(file));
+  if (validated.entries.length > 64) throw new Error('Extension packages are limited to 64 archive entries.');
   const manifestEntry = validated.entries.find(entry => entry.path === PACKAGE_MANIFEST_PATH && !entry.directory);
   if (!manifestEntry?.content) throw new Error('Extension package is missing editor-extension.json.');
+  if (manifestEntry.content.size > 64 * 1024) throw new Error('Extension manifest is limited to 64 KiB.');
   let parsed: unknown;
   try { parsed = JSON.parse(await manifestEntry.content.text()); }
   catch { throw new Error('Extension manifest is not valid JSON.'); }
   const manifest = validateManifest(parsed);
+  if (manifest.entry === PACKAGE_MANIFEST_PATH) throw new Error('Extension entry must be separate from its manifest.');
   const entry = validated.entries.find(item => item.path === manifest.entry && !item.directory);
   if (!entry?.content) throw new Error('Extension entry file was not found: ' + manifest.entry);
   if (entry.content.size > MAX_ENTRY_BYTES) throw new Error('Extension entry file is limited to 1 MiB.');
+  const unexpected = validated.entries.filter(item => !item.directory && item.path !== PACKAGE_MANIFEST_PATH && item.path !== manifest.entry);
+  if (unexpected.length) throw new Error('This release supports a single entry script and manifest; unexpected package files were found.');
   const source = await entry.content.text();
   if (!source.trim()) throw new Error('Extension entry file is empty.');
   return { manifest, source };
@@ -264,7 +269,23 @@ export class SandboxedExtensionManager {
   private async deactivate(id: string): Promise<void> {
     const active = activePackageFrames.get(id);
     if (!active) return;
-    active.frame.contentWindow?.postMessage({ channel: 'editor-extension-host', token: active.token, type: 'deactivate', payload: {} }, '*');
+    await new Promise<void>(resolve => {
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        window.clearTimeout(timeout);
+        window.removeEventListener('message', acknowledgement);
+        resolve();
+      };
+      const acknowledgement = (event: MessageEvent) => {
+        if (event.source === active.frame.contentWindow && event.data?.channel === 'editor-extension' &&
+            event.data?.token === active.token && event.data?.type === 'deactivated') finish();
+      };
+      const timeout = window.setTimeout(finish, 500);
+      window.addEventListener('message', acknowledgement);
+      active.frame.contentWindow?.postMessage({ channel: 'editor-extension-host', token: active.token, type: 'deactivate', payload: {} }, '*');
+    });
     window.removeEventListener('message', active.listener);
     for (const command of active.commands) this.commands.unregister(command);
     active.frame.remove();
