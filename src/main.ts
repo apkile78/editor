@@ -1566,6 +1566,8 @@ function renderAnimationTimeline(): void {
   if (fps && document.activeElement !== fps) fps.value = String(state.fps);
   if (duration && document.activeElement !== duration) duration.value = String(state.duration);
   if (play) play.textContent = state.playing ? 'Ⅱ Pause' : '▶ Play';
+  const interpolation = document.querySelector<HTMLSelectElement>('#animation-interpolation');
+  if (interpolation && document.activeElement !== interpolation) interpolation.value = state.interpolation;
   if (summary) summary.textContent = state.keyframes
     ? `${state.tracks} transform tracks · ${state.keyframes} keyframes · frames: ${state.markers.join(', ')}`
     : 'No keyframes yet. Select an object, set its transform, then choose Add Keyframes.';
