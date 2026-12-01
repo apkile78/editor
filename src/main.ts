@@ -2662,7 +2662,7 @@ function bindEvents(): void {
       else if (action === 'settings') void showProjectSettings();
       else if (action === 'command-palette') showCommandPalette();
       else if (action === 'workspace-layouts') showWorkspaceLayoutsDialog();
-      else if (action === 'extensions') void showExtensionsDialog();
+      else if (action === 'extensions') void showExtensionsDialog().catch(error => toast(error instanceof Error ? error.message : 'Could not load extensions.', 'error'));
       else if (action === 'install-extension') el<HTMLInputElement>('#extension-package-input').click();
       else if (action === 'confirm-install-extension') {
         const file = pendingExtensionFile;
