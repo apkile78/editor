@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.0 — Mesh Modeling Foundations
+
+- Added an editable polygon mesh data model with vertex and face topology, finite-coordinate and face-index validation.
+- Added editable cube creation in 3D Studio and a face extrusion operation with generated side faces.
+- Added indexed BufferGeometry generation, computed normals and bounds, and local scene serialization for editable mesh topology.
+- Kept mesh topology optional so existing primitive scene documents remain compatible.
+- Updated app/package version and service-worker cache key.
+
 ## 0.16.0 — Advanced 3D Viewport
 
 - Added camera presets for perspective, front, back, left, right, top, and bottom views.
