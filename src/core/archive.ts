@@ -32,8 +32,8 @@ function requestWorker<T extends WorkerSuccessImport | WorkerSuccessExport>(
   });
 }
 
-export async function readZipInWorker(file: File): Promise<ImportedArchiveEntry[]> {
-  const response = await requestWorker<WorkerSuccessImport>({ action: 'import', file });
+export async function readZipInWorker(file: File, limits?: { maxEntries?: number; maxTotalBytes?: number; maxEntryBytes?: number; maxCompressionRatio?: number }): Promise<ImportedArchiveEntry[]> {
+  const response = await requestWorker<WorkerSuccessImport>({ action: 'import', file, limits });
   return response.entries;
 }
 
