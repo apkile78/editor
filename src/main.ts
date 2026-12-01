@@ -5,6 +5,7 @@ import { AssetRegistry } from './core/asset-registry';
 import { AssetBrowser } from './ui/asset-browser';
 import { ThreeWorkshop, type SelectionInfo } from './viewport/three-workshop';
 import { GameStudio } from './viewport/game-studio';
+import { VisualStudio, createDefaultVisualDesign, validateVisualDesign, type VisualDesignDocument } from './viewport/visual-studio';
 import { GameRuntime, collectGameRuntimeAssets } from './viewport/game-runtime';
 import type { GameSceneDocument, ProjectFileRecord, ProjectRecord, SceneDocument, SceneObjectRecord, TreeNode, WorkspaceId } from './core/types';
 import { GAME_SCENE_FILE_PATH, SCENE_FILE_PATH } from './core/types';
@@ -45,6 +46,7 @@ const state: {
   pendingGameWrites: Map<string, GameSceneDocument>;
   assetRegistry?: AssetRegistry;
   assetBrowser?: AssetBrowser;
+  visualStudio?: VisualStudio;
   sceneSaveTimers: Map<string, number>;
   fileSaveTimers: Map<string, number>;
   pendingFileWrites: Map<string, { projectId: string; path: string; content: string; previousContent?: string }>;
@@ -87,6 +89,9 @@ const gameSurface = el<HTMLElement>('#game-surface');
 const assetSurface = el<HTMLElement>('#asset-surface');
 const codeSurface = el<HTMLElement>('#code-surface');
 const comingSoon = el<HTMLElement>('#coming-soon');
+const visualStudioHost = el<HTMLElement>('#visual-studio-host');
+let visualSaveTimer = 0;
+let pendingVisualSave: { projectId: string; document: VisualDesignDocument } | undefined;
 const inspectorContent = el<HTMLElement>('#inspector-content');
 const toastRoot = el<HTMLElement>('#toast-root');
 let activeBinaryUrl: string | undefined;
@@ -122,6 +127,21 @@ function toast(message: string, tone: 'normal' | 'error' = 'normal'): void {
 }
 
 function setStatus(message: string): void { el('#status-message').textContent = message; }
+function queueVisualSave(projectId: string, document: VisualDesignDocument): void {
+  pendingVisualSave = { projectId, document: structuredClone(document) };
+  window.clearTimeout(visualSaveTimer);
+  visualSaveTimer = window.setTimeout(() => { void flushVisualSave(projectId); }, 300);
+}
+
+async function flushVisualSave(projectId: string): Promise<void> {
+  window.clearTimeout(visualSaveTimer);
+  if (!pendingVisualSave || pendingVisualSave.projectId !== projectId) return;
+  const pending = pendingVisualSave;
+  pendingVisualSave = undefined;
+  await saveTextFile(projectId, 'design/design.json', JSON.stringify(pending.document, null, 2));
+  if (state.project?.id === projectId) setStatus('Design saved');
+}
+
 
 async function refreshEditHistoryControls(projectId = state.project?.id): Promise<void> {
   const undoButtons = document.querySelectorAll<HTMLButtonElement>('[data-action="undo-saved-edit"]');
@@ -963,7 +983,7 @@ function formatBytes(size: number): string {
 
 async function switchProject(project: ProjectRecord): Promise<void> {
   stopGameRuntime();
-  if (state.project) await flushPendingWrites(state.project.id);
+  if (state.project) { await flushPendingWrites(state.project.id); await flushVisualSave(state.project.id); }
   stopPreview();
   runtimeMessages = [];
   previewEntryPath = '';
@@ -980,6 +1000,9 @@ async function switchProject(project: ProjectRecord): Promise<void> {
   state.gameStudio = undefined;
   state.assetBrowser?.dispose();
   state.assetBrowser = undefined;
+  state.visualStudio?.dispose();
+  state.visualStudio = undefined;
+  visualStudioHost.replaceChildren();
   state.project = project;
   state.assetRegistry = new AssetRegistry(project.id);
   state.assetBrowser = new AssetBrowser(assetSurface, state.assetRegistry, {
@@ -2021,14 +2044,48 @@ async function setWorkspace(workspace: WorkspaceId): Promise<void> {
     tools.innerHTML = '<button class="tool-button" data-action="import-files">＋ Import Assets</button><button class="tool-button" data-action="refresh-assets">↻ Refresh</button>';
     if (state.assetBrowser) await state.assetBrowser.refresh(state.files);
     inspectorContent.innerHTML = '<div class="inspector-empty"><div class="inspector-cube">◈</div><strong>Shared Asset Library</strong><span>Assets are stored with the project and are available to Code Studio, Game Studio, Visual Studio, and 3D Workshop.</span></div>';
+  } else if (workspace === 'visual') {
+    el('#active-breadcrumb').textContent = state.project ? `${state.project.name} / Visual Studio` : 'Visual Studio';
+    tools.innerHTML = '';
+    if (!state.project) {
+      visualStudioHost.innerHTML = '<div class="scene-fallback">Create or open a project to start designing an interface.</div>';
+      inspectorContent.innerHTML = '<div class="inspector-empty"><div class="inspector-cube">◫</div><strong>Visual Studio</strong><span>Open a project to create responsive interface layouts.</span></div>';
+      return;
+    }
+    if (!state.visualStudio) {
+      const projectId = state.project.id;
+      try {
+        const stored = await getFile(projectId, 'design/design.json');
+        let design = createDefaultVisualDesign();
+        if (stored && typeof stored.content === 'string') {
+          try { design = validateVisualDesign(JSON.parse(stored.content)) ?? design; }
+          catch { toast('The saved design document is invalid. A new starter canvas was opened.', 'error'); }
+        }
+        if (state.project?.id !== projectId || state.workspace !== 'visual' || state.visualStudio) return;
+        state.visualStudio = new VisualStudio(
+          visualStudioHost,
+          design,
+          (next) => queueVisualSave(projectId, next),
+          (html, css) => {
+            void (async () => {
+              try {
+                if (!(await getFile(projectId, 'design-export'))) await createDirectory(projectId, 'design-export');
+                await saveTextFile(projectId, 'design-export/index.html', html);
+                await saveTextFile(projectId, 'design-export/style.css', css);
+                if (state.project?.id === projectId) await refreshProject();
+                toast('HTML and CSS exported to design-export/.');
+              } catch (error) { toast(error instanceof Error ? error.message : 'Could not export the design.', 'error'); }
+            })();
+          },
+        );
+      } catch (error) {
+        visualStudioHost.innerHTML = '<div class="scene-fallback">The visual design workspace could not be opened.</div>';
+        toast(error instanceof Error ? error.message : 'Could not open Visual Studio.', 'error');
+      }
+    }
+    inspectorContent.innerHTML = '<div class="inspector-empty"><div class="inspector-cube">◫</div><strong>Visual Design Inspector</strong><span>Select a layer to edit its position, dimensions, colors, typography and corner radius. Changes are saved in this project.</span></div>';
   } else {
-    const copy = workspace === 'visual'
-      ? ['Visual Studio', 'A shared visual design workspace for interfaces, layouts, graphics, and reusable design assets.']
-      : ['Game Studio', 'A shared game creation workspace for 2D and 3D scenes, scripting, animation, physics, and browser testing.'];
-    el('#coming-title').textContent = copy[0];
-    el('#coming-description').textContent = `${copy[1]} This workspace will operate on the same local project and asset registry as Code Studio and 3D Workshop.`;
-    el('#active-breadcrumb').textContent = copy[0];
-    inspectorContent.innerHTML = '<div class="inspector-empty"><div class="inspector-cube">◇</div><strong>Shared project inspector</strong><span>The same asset and object properties will be available across workspaces.</span></div>';
+    el('#active-breadcrumb').textContent = 'Workspace';
   }
 }
 
