@@ -13,11 +13,18 @@ export interface TransformAnimationTrack {
   keyframes: TransformKeyframe[];
 }
 
+export interface BoneAnimationTrack {
+  objectId: string;
+  boneId: string;
+  keyframes: TransformKeyframe[];
+}
+
 export interface AnimationClip {
   id: string;
   name: string;
   duration: number;
   tracks: TransformAnimationTrack[];
+  boneTracks?: BoneAnimationTrack[];
 }
 
 export interface AnimationDocument {
@@ -57,6 +64,16 @@ export function validateAnimationDocument(value: unknown): value is AnimationDoc
         previous = frame.frame;
       }
     }
+    const boneTrackIds = new Set<string>();
+    for (const track of clip.boneTracks ?? []) {
+      if (!track || typeof track !== 'object' || typeof track.objectId !== 'string' || !track.objectId || typeof track.boneId !== 'string' || !track.boneId || boneTrackIds.has(`${track.objectId}:${track.boneId}`) || !Array.isArray(track.keyframes)) return false;
+      boneTrackIds.add(`${track.objectId}:${track.boneId}`);
+      let previous = -1;
+      for (const frame of track.keyframes) {
+        if (!frame || typeof frame !== 'object' || !Number.isInteger(frame.frame) || frame.frame < 0 || frame.frame > clip.duration || frame.frame <= previous || !Array.isArray(frame.value) || frame.value.length !== 3 || !frame.value.every((part) => typeof part === 'number' && Number.isFinite(part)) || !['step', 'linear', 'smooth'].includes(frame.interpolation)) return false;
+        previous = frame.frame;
+      }
+    }
   }
   return true;
 }
@@ -74,6 +91,15 @@ export function sampleTrack(track: TransformAnimationTrack, frame: number): [num
   let amount = (frame - left.frame) / (right.frame - left.frame);
   if (left.interpolation === 'smooth') amount = amount * amount * (3 - 2 * amount);
   return left.value.map((value, index) => value + (right.value[index] - value) * amount) as [number, number, number];
+}
+
+export function upsertBoneKeyframe(track: BoneAnimationTrack | undefined, objectId: string, boneId: string, frame: number, value: [number, number, number], interpolation: KeyframeInterpolation = 'smooth'): BoneAnimationTrack {
+  const result: BoneAnimationTrack = track ? { ...track, keyframes: [...track.keyframes] } : { objectId, boneId, keyframes: [] };
+  const existing = result.keyframes.findIndex((key) => key.frame === frame);
+  const keyframe: TransformKeyframe = { frame, value: [...value], interpolation };
+  if (existing >= 0) result.keyframes[existing] = keyframe; else result.keyframes.push(keyframe);
+  result.keyframes.sort((a, b) => a.frame - b.frame);
+  return result;
 }
 
 export function upsertTransformKeyframe(track: TransformAnimationTrack | undefined, objectId: string, property: AnimatedProperty, frame: number, value: [number, number, number], interpolation: KeyframeInterpolation = 'smooth'): TransformAnimationTrack {
