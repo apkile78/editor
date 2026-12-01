@@ -62,13 +62,17 @@ export function validateVisualDesign(raw: unknown): VisualDesignDocument | undef
   const artboard = value.artboard as Record<string, unknown>;
   const width = Number(artboard.width), height = Number(artboard.height);
   if (!Number.isFinite(width) || !Number.isFinite(height) || width < 240 || height < 240 || width > 4096 || height > 4096) return undefined;
+  const seenElementIds = new Set<string>();
   const elements = value.elements.slice(0, 500).map((rawElement): VisualElement | undefined => {
     if (!rawElement || typeof rawElement !== 'object') return undefined;
     const item = rawElement as Record<string, unknown>;
     if (typeof item.id !== 'string' || !['text', 'button', 'rectangle', 'card', 'image', 'container'].includes(String(item.type))) return undefined;
     const number = (key: string, fallback: number, min: number, max: number): number => clamp(Number.isFinite(Number(item[key])) ? Number(item[key]) : fallback, min, max);
+    const baseId = item.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100) || id();
+    const elementId = seenElementIds.has(baseId) ? id() : baseId;
+    seenElementIds.add(elementId);
     return {
-      id: item.id.slice(0, 100), type: item.type as VisualElementType,
+      id: elementId, type: item.type as VisualElementType,
       name: typeof item.name === 'string' ? item.name.slice(0, 100) : String(item.type),
       x: number('x', 0, 0, width), y: number('y', 0, 0, height),
       width: number('width', 180, 24, width), height: number('height', 56, 24, height),
@@ -82,7 +86,7 @@ export function validateVisualDesign(raw: unknown): VisualDesignDocument | undef
     const component = rawComponent as Record<string, unknown>;
     const matchingElement = elements.find((item) => item.id === (component.element as Record<string, unknown> | undefined)?.id);
     const element = matchingElement ? structuredClone(matchingElement) : normalizeStandaloneElement(component.element, width, height);
-    return typeof component.id === 'string' && element ? [{ id: component.id.slice(0, 100), name: typeof component.name === 'string' ? component.name.slice(0, 100) : 'Component', element }] : [];
+    return typeof component.id === 'string' && element ? [{ id: component.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100) || id(), name: typeof component.name === 'string' ? component.name.slice(0, 100) : 'Component', element }] : [];
   }) : [];
   const rawTokens = value.tokens && typeof value.tokens === 'object' ? (value.tokens as Record<string, unknown>).colors : undefined;
   const colors = Array.isArray(rawTokens) ? rawTokens.filter((item): item is string => typeof item === 'string' && /^#[0-9a-f]{6}$/i.test(item)).slice(0, 24) : [];
@@ -94,7 +98,7 @@ function normalizeStandaloneElement(raw: unknown, width: number, height: number)
   const item = raw as Record<string, unknown>;
   if (typeof item.id !== 'string' || !['text', 'button', 'rectangle', 'card', 'image', 'container'].includes(String(item.type))) return undefined;
   return {
-    id: item.id, type: item.type as VisualElementType, name: String(item.name ?? item.type),
+    id: item.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100) || id(), type: item.type as VisualElementType, name: String(item.name ?? item.type),
     x: clamp(Number(item.x) || 0, 0, width), y: clamp(Number(item.y) || 0, 0, height),
     width: clamp(Number(item.width) || 180, 24, width), height: clamp(Number(item.height) || 56, 24, height),
     text: String(item.text ?? ''), fill: safeColor(item.fill, '#273449'), color: safeColor(item.color, '#f8fafc'),
