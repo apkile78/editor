@@ -96,6 +96,15 @@ export async function createProjectArchiveManifest(
     const blob = typeof file.content === 'string' ? new Blob([file.content]) : file.content;
     inventory.push({ path, kind: 'file', size: blob.size, mimeType: file.mimeType, sha256: await sha256(blob) });
   }
+  for (const item of inventory) {
+    const parts = item.path.split('/');
+    for (let index = 1; index < parts.length; index += 1) {
+      if (seen.has(parts.slice(0, index).join('/').toLocaleLowerCase('en-US')) &&
+          inventory.some(parent => parent.path.toLocaleLowerCase('en-US') === parts.slice(0, index).join('/').toLocaleLowerCase('en-US') && parent.kind === 'file')) {
+        throw new Error('Project path conflicts with a file: ' + parts.slice(0, index).join('/'));
+      }
+    }
+  }
   inventory.sort((a, b) => a.path.localeCompare(b.path));
   return {
     format: PROJECT_ARCHIVE_FORMAT,
