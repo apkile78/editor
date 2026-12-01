@@ -2,6 +2,7 @@ import './styles.css';
 import { mountShell } from './ui/shell';
 import { CodeEditor, type CodeProblem } from './editors/code-editor';
 import { AssetRegistry } from './core/asset-registry';
+import { type AssetLibraryDocument } from './core/asset-library';
 import { AssetBrowser } from './ui/asset-browser';
 import { ThreeWorkshop, type SelectionInfo } from './viewport/three-workshop';
 import { GameStudio } from './viewport/game-studio';
@@ -1040,6 +1041,15 @@ async function switchProject(project: ProjectRecord): Promise<void> {
     revealFile: (path) => { void setWorkspace('code').then(() => revealPath(path)); },
     renameFile: async (path) => { state.selectedTreePath = path; await renameSelectedPath(path); },
     deleteFile: async (path) => { state.selectedTreePath = path; await removeSelectedFile(path); },
+    loadLibrary: async () => {
+      const record = await getFile(project.id, '.editor/asset-library.json');
+      if (!record) return undefined;
+      try { return JSON.parse(typeof record.content === 'string' ? record.content : await record.content.text()); }
+      catch { toast('Asset library metadata could not be parsed; defaults were loaded.', 'error'); return undefined; }
+    },
+    saveLibrary: async (document: AssetLibraryDocument) => {
+      await saveTextFile(project.id, '.editor/asset-library.json', JSON.stringify(document, null, 2));
+    },
   });
   state.openTabs = [];
   state.activePath = undefined;
