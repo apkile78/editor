@@ -1,5 +1,11 @@
 # Editor
 
+## Visual Design & UI Construction (0.22.0)
+
+Visual Studio adds a project-persisted interface design canvas. Create and arrange text, buttons, shapes, cards, containers, and image placeholders; select and drag layers; resize objects directly on the canvas; edit geometry, fill/text colors, typography, and corner radius in the inspector; and switch between desktop, laptop, tablet, and mobile artboards. Save selected elements as reusable project-local components, define color tokens, and export a standalone HTML/CSS pair into `design-export/`.
+
+Design documents use a versioned JSON format stored at `design/design.json` in the same local project as code and assets. The initial release is a free-positioned layout editor: nested auto-layout, constraints, component synchronization, real image binding, vector path editing, and collaborative design are not included.
+
 ## Advanced Game Runtime (0.21.0)
 
 Game Studio now supports non-blocking trigger volumes. Enable **Trigger volume** on any object, then attach a project JavaScript script to either participant. The runtime detects overlaps involving dynamic bodies and emits enter/exit events without blocking movement. This enables pickups, checkpoints, hazard zones, interaction areas, and other event-driven gameplay without adding collision response to the trigger itself.
