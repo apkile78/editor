@@ -1564,7 +1564,8 @@ async function showInspector(selection?: SelectionInfo): Promise<void> {
     const key = input.dataset.material as 'color' | 'roughness' | 'metalness';
     const value = key === 'color' ? input.value : Number(input.value);
     try {
-      state.scene?.updateSelectedMaterial({ [key]: value });
+      const patch = key === 'color' ? { color: String(value) } : key === 'roughness' ? { roughness: Number(value) } : { metalness: Number(value) };
+      state.scene?.updateSelectedMaterial(patch);
       const output = inspectorContent.querySelector<HTMLOutputElement>(`[data-value-for="${key}"]`);
       if (output && typeof value === 'number') output.value = value.toFixed(2);
     } catch (error) { toast(error instanceof Error ? error.message : 'Could not update material.', 'error'); }
