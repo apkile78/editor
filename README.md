@@ -1,5 +1,10 @@
 # Editor
 
+## Advanced Asset & Resource Management (0.24.0)
+
+Asset Studio now has a project-local asset library layered over the shared project files. Add searchable tags, descriptions, and favorites; create named collections; and inspect conservative project-local dependency references between assets and documents. Library metadata is stored in `.editor/asset-library.json`, versioned and validated, and remains portable with the project. Asset references are discovered from supported JSON documents and common source/markup reference patterns; this is a helpful index, not a complete compiler-grade dependency graph. Original asset files are not rewritten by metadata edits.
+
+
 ## Visual Programming & Node Graphs (0.23.0)
 
 Node Studio introduces a reusable, versioned graph document and typed node registry for visual data-flow workflows. The starter graph includes numeric constants, Add, Multiply, Clamp, and Output nodes; nodes can be moved, connected through typed ports, edited, deleted, and evaluated in dependency order. Graphs are saved in the project at `graphs/main.graph.json` and can be imported/exported as JSON.
