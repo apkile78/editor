@@ -42,6 +42,7 @@ export class ThreeWorkshop {
     private readonly onChange: (document: SceneDocument) => void,
     private readonly onSelection: (selection?: SelectionInfo) => void,
     private readonly onContextMenu: (selection: SelectionInfo | undefined, point: { x: number; y: number }) => void,
+    private readonly onAnimationUpdate?: (state: ReturnType<ThreeWorkshop['animationState']>) => void,
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -133,6 +134,7 @@ export class ThreeWorkshop {
       this.applyAnimationFrame();
     }
     this.renderer.render(this.scene, this.camera);
+    this.onAnimationUpdate?.(this.animationState());
   };
 
   setActive(active: boolean): void {
@@ -327,9 +329,9 @@ export class ThreeWorkshop {
 
   private activeClip() { return this.animation.clips.find((clip) => clip.id === this.animation.activeClipId) ?? this.animation.clips[0]; }
 
-  animationState(): { frame: number; fps: number; duration: number; playing: boolean; tracks: number; keyframes: number } {
+  animationState(): { frame: number; fps: number; duration: number; playing: boolean; tracks: number; keyframes: number; markers: number[] } {
     const clip = this.activeClip();
-    return { frame: Math.floor(this.currentFrame), fps: this.animation.fps, duration: clip.duration, playing: this.playback, tracks: clip.tracks.length, keyframes: clip.tracks.reduce((sum, track) => sum + track.keyframes.length, 0) };
+    return { frame: Math.floor(this.currentFrame), fps: this.animation.fps, duration: clip.duration, playing: this.playback, tracks: clip.tracks.length, keyframes: clip.tracks.reduce((sum, track) => sum + track.keyframes.length, 0), markers: [...new Set(clip.tracks.flatMap((track) => track.keyframes.map((key) => key.frame)))].sort((a, b) => a - b) };
   }
 
   setPlayback(playing: boolean): void {
