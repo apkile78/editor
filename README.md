@@ -161,7 +161,7 @@ The runtime iframe has `sandbox="allow-scripts"` only: it is not granted same-or
 
 ### Game Studio limitations
 
-This is a 2D scene-authoring foundation, not a complete game engine. It does not yet include advanced rigid-body physics, sensors, slopes, joints, skeletal animation, audio timeline, visual scripting, custom game input mapping, scene transitions, runtime scene export, or a downloadable build pipeline. Timeline keyframes currently animate position, rotation, and opacity only; sprite sheets use a separate looping frame-rate setting. Sprite files must already exist in the project; external URL assets are not loaded. 3D game scenes and 3D physics remain future work.
+This is a 2D scene-authoring foundation, not a complete game engine. It does not yet include advanced rigid-body physics, slopes, joints, skeletal animation, audio timeline, visual scripting, custom game input mapping, scene transitions, runtime scene export, or a downloadable build pipeline. Trigger volumes provide overlap events only; they do not apply physical forces. Timeline keyframes currently animate position, rotation, and opacity only; sprite sheets use a separate looping frame-rate setting. Sprite files must already exist in the project; external URL assets are not loaded. 3D game scenes and 3D physics remain future work.
 
 ## Code Studio 0.8.0
 
