@@ -1,5 +1,9 @@
 # Editor
 
+## Skeletal Rigging (0.20.0)
+
+3D Studio now supports a starter three-bone skeletal rig for selected meshes, normalized vertex skin weights, a visible skeleton helper, bone selection and local rotation editing, and bone-pose keyframes that play through the animation timeline. Rig definitions and weights are saved in scene data and validated before they are bound. This is an initial vertical-chain rigging foundation; automatic weight painting, arbitrary bone creation/reparenting, IK, constraints, and advanced deformation workflows are not included.
+
 ## Animation and Rigging (0.19.0)
 
 3D Studio now includes a project-persisted transform animation timeline. Create position, rotation, and scale keyframes for selected objects, scrub and play clips, set frame rate and duration, and use step, linear, or smooth interpolation (smooth is the default for newly authored keys). Animation data is optional in the scene document, so scenes from earlier releases remain loadable. This release establishes object-transform animation; skeletal character rigs, bone constraints, and skinning are not included yet.

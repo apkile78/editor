@@ -100,6 +100,8 @@ export interface SceneObjectRecord {
   color: string;
   /** Optional editable polygon topology; absent on legacy primitive objects. */
   meshData?: { vertices: Array<[number, number, number]>; faces: number[][] };
+  /** Optional validated skeletal rig; absent on legacy scene objects. */
+  rig?: import('../viewport/rigging').RigDefinition;
   /** Optional node-authored PBR material; absent on legacy scene objects. */
   materialGraph?: { version: 1; nodes: Array<{ id: string; type: 'pbr' | 'output'; color?: string; roughness?: number; metalness?: number }>; links: Array<{ from: string; to: string; output: 'surface'; input: 'surface' }> };
 }
