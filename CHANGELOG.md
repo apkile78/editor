@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.22.0 — Visual Design & UI Construction
+
+- Replaced the Visual Studio placeholder with a project-persisted interface design canvas.
+- Added text, button, rectangle, card, container, and image-placeholder elements.
+- Added layer selection, direct canvas positioning and resizing, and a property inspector for geometry, colors, typography, and corner radius.
+- Added desktop, laptop, tablet, and mobile artboard presets.
+- Added reusable project-local component snapshots and editable color tokens.
+- Added standalone HTML/CSS export into the project’s `design-export/` directory.
+- Added versioned design document validation and persistence at `design/design.json`; no server or external account is required.
+- Updated app/package metadata, README, product vision, and service-worker cache key.
+- Scoped the release as a free-positioned design foundation; nested auto-layout, constraints, live component synchronization, image binding, and vector path editing remain future work.
+
 ## 0.21.0 — Advanced Game Runtime
 
 - Added optional per-object trigger volumes to Game Studio, separate from solid collision response.
