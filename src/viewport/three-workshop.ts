@@ -411,6 +411,33 @@ export class ThreeWorkshop {
     this.emitChange();
   }
 
+  removeRigFromSelected(): void {
+    if (!(this.selected instanceof THREE.SkinnedMesh)) throw new Error('Select a rigged mesh first.');
+    const previous = this.selected;
+    const id = String(previous.userData.editorId);
+    const geometry = previous.geometry.clone();
+    geometry.deleteAttribute('skinIndex');
+    geometry.deleteAttribute('skinWeight');
+    const userData = { ...previous.userData };
+    delete userData.rigDefinition;
+    const mesh = new THREE.Mesh(geometry, previous.material);
+    mesh.name = previous.name;
+    mesh.position.copy(previous.position);
+    mesh.quaternion.copy(previous.quaternion);
+    mesh.scale.copy(previous.scale);
+    mesh.userData = userData;
+    mesh.castShadow = previous.castShadow;
+    mesh.receiveShadow = previous.receiveShadow;
+    this.scene.remove(previous);
+    previous.geometry.dispose();
+    this.scene.add(mesh);
+    const helper = this.rigHelpers.get(id);
+    if (helper) { this.scene.remove(helper); helper.geometry.dispose(); (Array.isArray(helper.material) ? helper.material : [helper.material]).forEach((material) => material.dispose()); this.rigHelpers.delete(id); }
+    this.objects.set(id, mesh);
+    this.select(mesh);
+    this.emitChange();
+  }
+
   getSelectedRig(): { bones: Array<{ id: string; name: string; parentId: string | null; rotation: [number, number, number] }>; selectedBoneId: string } | undefined {
     if (!(this.selected instanceof THREE.SkinnedMesh)) return undefined;
     return {
