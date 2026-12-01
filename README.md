@@ -23,7 +23,7 @@ Editor now includes locally saved workspace layout profiles, a searchable comman
 
 > **Product direction:** Editor is intended to become a universal, browser-native environment for software and creative development. Read the full [Product Vision](VISION.md) for its goals, principles, architecture direction, and long-term roadmap.
 
-**Editor** is a local-first, browser-native development and creation environment. This repository is the clean rebuild, with the universal execution foundation (0.14.0), workspace and extension contracts (0.15.0), advanced 3D viewport navigation (0.16.0), editable mesh foundations (0.17.0), and PBR material graphs (0.18.0). The browser-first, local-first model remains central. The earlier Orbit prototype is a feature reference only; its implementation is not carried forward.
+**Editor** is a local-first, browser-native development and creation environment. This repository is the clean rebuild, with the universal execution foundation (0.14.0), workspace and extension contracts (0.15.0), advanced 3D viewport navigation (0.16.0), editable mesh foundations (0.17.0), PBR material graphs (0.18.0), and transform animation foundations (0.19.0). The browser-first, local-first model remains central. The earlier Orbit prototype is a feature reference only; its implementation is not carried forward.
 
 ## Universal Execution Environment 0.14.0
 
