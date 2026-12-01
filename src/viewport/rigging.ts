@@ -24,7 +24,7 @@ export function createDefaultRig(minY: number, maxY: number, vertexY: number[]):
     ],
     weights: vertexY.map((y) => {
       const t = Math.max(0, Math.min(1, (y - minY) / height));
-      return t < 0.5 ? [1 - t * 2, t * 2, 0, 0] : [0, 2 - t * 2, t * 2 - 1, 0];
+      return (t < 0.5 ? [1 - t * 2, t * 2, 0, 0] : [0, 2 - t * 2, t * 2 - 1, 0]) as [number, number, number, number];
     }),
   };
 }
