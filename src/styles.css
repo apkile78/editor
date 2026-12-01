@@ -577,3 +577,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent-stro
 .command-search-input{width:100%;margin:12px 0}.command-result{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:10px 11px;border:1px solid var(--border);border-radius:6px;background:#171e29;color:var(--text);cursor:pointer;text-align:left}
 .command-result:hover{border-color:#52698d;background:#202b3c}.command-result>span:first-child{display:grid;gap:4px}.command-result strong{color:#d7e1f1;font-size:10px}.command-result small{color:#8493aa;font-size:9px}.command-result-arrow{color:#8ea9d7;font-size:12px}
 @media(max-width:900px){.workspace-profile-save{grid-template-columns:minmax(0,1fr)}}
+
+/* Advanced 3D Viewport 0.16.0 */
+.scene-view-select{height:25px;max-width:116px;padding:0 6px;border:1px solid #30394a;border-radius:5px;background:#1a202b;color:#c1cce0;font-size:9px}
+#workspace-tools:has([data-scene-view]){flex-wrap:wrap;row-gap:4px}
+#workspace-tools [data-scene-action]{padding-inline:7px}
+#workspace-tools [data-scene-action].selected{border-color:#5874a0;background:#27354b;color:#d5e4ff}
+.three-canvas{cursor:crosshair}
+@media(max-width:1050px){.scene-view-select{max-width:92px}#workspace-tools [data-scene-action]{padding-inline:5px}}
