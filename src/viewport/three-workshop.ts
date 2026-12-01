@@ -216,6 +216,7 @@ export class ThreeWorkshop {
 
   moveSelectedVertex(index: number, position: [number, number, number]): void {
     if (!this.selected || this.selected.userData.editorType !== 'mesh') throw new Error('Select an editable mesh first.');
+    if (this.selected instanceof THREE.SkinnedMesh) throw new Error('Mesh topology editing is disabled while a skeletal rig is bound. Remove the rig before editing topology.');
     const current = this.selected.userData.meshData as EditableMeshData | undefined;
     if (!current) throw new Error('The selected mesh has no editable topology.');
     const next = moveMeshVertex(current, index, position);
@@ -229,6 +230,7 @@ export class ThreeWorkshop {
   extrudeSelectedTopFace(distance = 0.5): void {
     if (!this.selected || this.selected.userData.editorType !== 'mesh') throw new Error('Select an editable mesh first.');
     const current = this.selected.userData.meshData as EditableMeshData | undefined;
+    if (this.selected instanceof THREE.SkinnedMesh) throw new Error('Mesh topology editing is disabled while a skeletal rig is bound. Remove the rig before editing topology.');
     if (!current || !validateEditableMesh(current).valid) throw new Error('The selected mesh has invalid topology.');
     const next = extrudeMeshFace(current, 4, distance);
     const previous = this.selected.geometry;
@@ -369,6 +371,7 @@ export class ThreeWorkshop {
       if (record.parentId === null) mesh.add(bone);
       else byId.get(record.parentId)!.add(bone);
     });
+    mesh.updateMatrixWorld(true);
     mesh.bind(new THREE.Skeleton(bones));
     mesh.userData.rigDefinition = structuredClone(rig);
     const helper = new THREE.SkeletonHelper(mesh);
