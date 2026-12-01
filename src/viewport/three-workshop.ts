@@ -300,6 +300,13 @@ export class ThreeWorkshop {
     copy.position.x += 1;
     this.scene.add(copy);
     this.objects.set(id, copy);
+    if (copy instanceof THREE.SkinnedMesh) {
+      const helper = new THREE.SkeletonHelper(copy);
+      helper.material = new THREE.LineBasicMaterial({ color: 0xf2c66d, depthTest: false });
+      helper.renderOrder = 10;
+      this.scene.add(helper);
+      this.rigHelpers.set(id, helper);
+    }
     this.select(copy);
     this.emitChange();
   }
@@ -314,7 +321,7 @@ export class ThreeWorkshop {
     this.objects.delete(deletedId);
     const rigHelper = this.rigHelpers.get(deletedId);
     if (rigHelper) { this.scene.remove(rigHelper); rigHelper.geometry.dispose(); (Array.isArray(rigHelper.material) ? rigHelper.material : [rigHelper.material]).forEach((material) => material.dispose()); this.rigHelpers.delete(deletedId); }
-    for (const clip of this.animation.clips) clip.tracks = clip.tracks.filter((track) => track.objectId !== deletedId);
+    for (const clip of this.animation.clips) { clip.tracks = clip.tracks.filter((track) => track.objectId !== deletedId); clip.boneTracks = (clip.boneTracks ?? []).filter((track) => track.objectId !== deletedId); }
     mesh.geometry.dispose();
     if (Array.isArray(mesh.material)) mesh.material.forEach((material: THREE.Material) => material.dispose());
     else mesh.material.dispose();
@@ -424,7 +431,9 @@ export class ThreeWorkshop {
     if (!(this.selected instanceof THREE.SkinnedMesh) || !Number.isFinite(value)) return;
     const bone = this.selected.skeleton.bones.find((item) => item.userData.editorBoneId === this.selectedBoneId);
     if (!bone) return;
-    bone.rotation.setComponent(axis, value);
+    if (axis === 0) bone.rotation.x = value;
+    else if (axis === 1) bone.rotation.y = value;
+    else bone.rotation.z = value;
     this.selected.updateMatrixWorld(true);
     this.selected.skeleton.update();
     this.rigHelpers.get(String(this.selected.userData.editorId))?.update();
@@ -448,7 +457,7 @@ export class ThreeWorkshop {
 
   animationState(): { frame: number; fps: number; duration: number; playing: boolean; tracks: number; keyframes: number; markers: number[]; interpolation: KeyframeInterpolation } {
     const clip = this.activeClip();
-    return { frame: Math.floor(this.currentFrame), fps: this.animation.fps, duration: clip.duration, playing: this.playback, tracks: clip.tracks.length, keyframes: clip.tracks.reduce((sum, track) => sum + track.keyframes.length, 0), markers: [...new Set(clip.tracks.flatMap((track) => track.keyframes.map((key) => key.frame)))].sort((a, b) => a - b), interpolation: this.keyframeInterpolation };
+    return { frame: Math.floor(this.currentFrame), fps: this.animation.fps, duration: clip.duration, playing: this.playback, tracks: clip.tracks.length + (clip.boneTracks?.length ?? 0), keyframes: clip.tracks.reduce((sum, track) => sum + track.keyframes.length, 0) + (clip.boneTracks ?? []).reduce((sum, track) => sum + track.keyframes.length, 0), markers: [...new Set([...clip.tracks.flatMap((track) => track.keyframes.map((key) => key.frame)), ...(clip.boneTracks ?? []).flatMap((track) => track.keyframes.map((key) => key.frame))])].sort((a, b) => a - b), interpolation: this.keyframeInterpolation };
   }
 
   setPlayback(playing: boolean): void {
@@ -562,6 +571,11 @@ export class ThreeWorkshop {
     let updated = false;
     for (const track of clip.tracks) {
       if (track.objectId !== objectId) continue;
+      const key = track.keyframes.find((item) => item.frame === Math.round(this.currentFrame));
+      if (key) { key.interpolation = interpolation; updated = true; }
+    }
+    for (const track of clip.boneTracks ?? []) {
+      if (track.objectId !== objectId || track.boneId !== this.selectedBoneId) continue;
       const key = track.keyframes.find((item) => item.frame === Math.round(this.currentFrame));
       if (key) { key.interpolation = interpolation; updated = true; }
     }
