@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.26.0 — Extension Ecosystem
+
+- Added local ZIP extension packages with validated manifests and a single JavaScript entry point.
+- Added sandboxed, opaque-origin iframe execution with a restrictive Content Security Policy and bounded package/archive sizes.
+- Added explicit per-package grants for command registration and HTTPS/WSS network access; all grants start unchecked.
+- Added command-palette registration, activation/deactivation, enable/disable/remove lifecycle, and local IndexedDB persistence.
+- Kept Editor project files, project storage, parent DOM, UI panel injection, and runtime execution outside the package API.
+- Added package authoring examples and documented current capability limits.
+- Updated package/app metadata, README, product vision, and service-worker cache key.
+
+
 ## 0.25.0 — Universal Project Interoperability
 
 - Added a versioned portable project manifest at `.editor/project-manifest.json` with project metadata, file inventory, MIME hints, and SHA-256 integrity hashes.
