@@ -2,7 +2,13 @@
 
 > **Product direction:** Editor is intended to become a universal, browser-native environment for software and creative development. Read the full [Product Vision](VISION.md) for its goals, principles, architecture direction, and long-term roadmap.
 
-**Editor** is a local-first, browser-native development and creation environment. This repository is the clean rebuild, with application features at Foundation 0.13.0. This 0.13.1 package adds the product vision and repository documentation without changing runtime behavior. The earlier Orbit prototype is a feature reference only; its implementation is not carried forward.
+**Editor** is a local-first, browser-native development and creation environment. This repository is the clean rebuild, with application features through 0.14.0. This release adds a shared execution-adapter foundation while retaining the browser-first, local-first model. The earlier Orbit prototype is a feature reference only; its implementation is not carried forward.
+
+## Universal Execution Environment 0.14.0
+
+Editor now has a shared runtime adapter registry for browser, WebAssembly, local, and remote targets. Project Setup reports which runtime foundations are available in the current browser and which executor connections are absent. Browser Preview and the built-in 2D Playtest are dispatched as explicit browser actions. Browser capability detection reports WebAssembly, WebGL2, WebGPU, secure-context, worker, OffscreenCanvas, File System Access, OPFS, Web Audio, and WebCodecs support without requesting permissions.
+
+The WebAssembly adapter currently compiles a selected module and reports its imports and exports; it deliberately does not instantiate guest code or invoke exported functions. Local and remote targets remain adapter interfaces only—no shell, local companion, remote service, or backend is included. Project commands remain metadata until a matching adapter is connected. This preserves the security boundary of the static GitHub Pages app.
 
 ## Universal Project System 0.13.0
 
@@ -20,7 +26,7 @@ Editor is intended to manage arbitrary source projects, not force projects into 
 
 ## What is in this foundation build
 
-This source release is **Foundation 0.13.0**. The features below are implemented in source; see the validation notes for what has and has not been built/tested in this environment.
+This source release is **0.14.0**. The features below are implemented in source; see the validation notes for what has and has not been built/tested in this environment.
 
 - TypeScript application architecture built with Vite.
 - CodeMirror 6 source editor with common language modes, curated autocomplete, parser-based diagnostics, JSON formatting, Go to Line, and same-file split view.
@@ -28,6 +34,7 @@ This source release is **Foundation 0.13.0**. The features below are implemented
 - Three.js 3D Workshop viewport with orbit navigation, cube/sphere/plane creation, transform gizmos, and editable position/rotation/scale fields.
 - Asset Studio with a searchable, category-filtered shared library; image, audio, video, font, PDF-link, text, shader, and common 3D model previews; per-asset open, download, reveal, copy-path, rename, and delete actions.
 - Shared project/file model used by Code Studio, Asset Studio, Game Studio, Visual Studio, and 3D Workshop.
+- Runtime adapter manager with explicit browser, WebAssembly, local, and remote target contracts plus live browser capability reporting.
 - Universal Project System with custom/web/game/Node/Python/library/API/native/engine/data profiles, a portable `.editor/project.json` manifest, language and framework metadata, runtime targets, entry points, default workspaces, and configurable build/run/test command descriptions.
 - Local projects stored in IndexedDB.
 - Large binary blobs use the Origin Private File System (OPFS) when available, with IndexedDB Blob storage as a fallback.
