@@ -1215,7 +1215,7 @@ async function runProjectCommand(command: ProjectCommand): Promise<void> {
   if (!command.command) { toast('Configure a command first.', 'error'); return; }
   try {
     await navigator.clipboard.writeText(command.command);
-    toast(`Copied ${command.label}. ${command.target === 'local' ? 'A local executor is required to run it.' : 'A remote executor is required to run it.'}`);
+    toast(`Copied ${command.label}. ${command.target === 'local' ? 'A local executor is required to run it.' : command.target === 'wasm' ? 'WebAssembly command execution is not enabled yet.' : 'A remote executor is required to run it.'}`);
   } catch {
     window.prompt(`Copy this ${command.target} command into the matching executor:`, command.command);
   }
