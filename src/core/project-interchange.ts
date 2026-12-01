@@ -146,6 +146,7 @@ export async function validateProjectArchiveEntries(entries: ImportedArchiveEntr
   }
   const manifestEntry = sanitized.find(entry => entry.path === PROJECT_MANIFEST_PATH && !entry.directory);
   if (!manifestEntry?.content) return { entries: sanitized, legacy: true };
+  if (manifestEntry.content.size > 8 * 1024 * 1024) throw new Error('Project archive manifest exceeds the 8 MiB limit.');
   let raw: unknown;
   try { raw = JSON.parse(await manifestEntry.content.text()); }
   catch { throw new Error('Project archive manifest is not valid JSON.'); }
