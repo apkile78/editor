@@ -1598,6 +1598,10 @@ function bindAnimationTimeline(): void {
   };
   document.querySelector<HTMLInputElement>('#animation-fps')?.addEventListener('change', updateSettings);
   document.querySelector<HTMLInputElement>('#animation-duration')?.addEventListener('change', updateSettings);
+  document.querySelector<HTMLSelectElement>('#animation-interpolation')?.addEventListener('change', (event) => {
+    try { state.scene?.setKeyframeInterpolation((event.currentTarget as HTMLSelectElement).value as 'step' | 'linear' | 'smooth'); renderAnimationTimeline(); }
+    catch (error) { toast(error instanceof Error ? error.message : 'Could not change keyframe interpolation.', 'error'); }
+  });
 }
 
 async function showInspector(selection?: SelectionInfo): Promise<void> {
