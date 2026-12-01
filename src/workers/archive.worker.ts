@@ -27,10 +27,10 @@ workerScope.onmessage = async (event) => {
       let totalUncompressed = 0;
       for (const entry of archiveEntries) {
         const originalName = (entry as typeof entry & { unsafeOriginalName?: string }).unsafeOriginalName ?? entry.name;
-        const rawPath = originalName.replace(/\\\\/g, '/').replace(/\\/$/, '');
-        if (!rawPath || rawPath.startsWith('/') || /^[a-z]:/i.test(rawPath) || rawPath.includes('\\0')) throw new Error('ZIP contains an unsafe path.');
+        const rawPath = originalName.replace(/\\/g, '/').replace(/\/$/, '');
+        if (!rawPath || rawPath.startsWith('/') || /^[a-z]:/i.test(rawPath) || rawPath.includes('\0')) throw new Error('ZIP contains an unsafe path.');
         const parts = rawPath.split('/');
-        if (parts.some(part => !part || part === '.' || part === '..' || /[\\u0000-\\u001f\\u007f]/.test(part))) throw new Error('ZIP contains a path traversal or invalid path.');
+        if (parts.some(part => !part || part === '.' || part === '..' || /[\u0000-\u001f\u007f]/.test(part))) throw new Error('ZIP contains a path traversal or invalid path.');
         const path = parts.join('/');
         const folded = path.toLocaleLowerCase('en-US');
         if (paths.has(folded)) throw new Error('ZIP contains duplicate or case-colliding paths: ' + path);
