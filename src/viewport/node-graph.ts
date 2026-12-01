@@ -296,7 +296,7 @@ export class NodeGraphEditor {
     const safeId = escapeHtml(node.id);
     const inputs = definition.inputs.map((port) => `<button type="button" class="graph-port input-port" data-port="${port.id}" data-node-node="${safeId}" data-direction="input" title="${port.label}: ${port.type}"><i></i><span>${port.label}</span></button>`).join('');
     const outputs = definition.outputs.map((port) => `<button type="button" class="graph-port output-port" data-port="${port.id}" data-node-node="${safeId}" data-direction="output" title="${port.label}: ${port.type}"><span>${port.label}</span><i></i></button>`).join('');
-    const editor = node.type === 'math.constant' ? `<label class="graph-value-editor">Value<input type="number" step="any" data-node-value data-node-id="${node.id}" value="${finiteNumber(node.values.value, 0)}"></label>` : '';
+    const editor = node.type === 'math.constant' ? `<label class="graph-value-editor">Value<input type="number" step="any" data-node-value data-node-id="${safeId}" value="${finiteNumber(node.values.value, 0)}"></label>` : '';
     return `<article class="graph-node ${selected ? 'selected' : ''}" data-node-card="${safeId}" style="left:${node.x}px;top:${node.y}px">
       <header class="graph-node-header" data-node-drag="${safeId}"><span>${definition.category}</span><button type="button" data-node-select="${safeId}" aria-label="Select ${definition.label} node">${definition.label}</button></header>
       ${editor}<div class="graph-node-ports"><div class="graph-node-inputs">${inputs}</div><div class="graph-node-outputs">${outputs}</div></div>
