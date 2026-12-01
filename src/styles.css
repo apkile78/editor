@@ -629,3 +629,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent-stro
   .animation-toolbar input { width: 38px; }
   .animation-readout { min-width: 66px; font-size: 8px; }
 }
+
+.animation-track-summary { display: flex; align-items: center; gap: 6px; }
+.animation-track-summary > span { margin-right: 4px; }
+.animation-marker { flex: 0 0 auto; padding: 3px 6px; border: 1px solid #435979; border-radius: 4px; background: #24354d; color: #c6d8f5; font: 9px var(--font-mono); cursor: pointer; }
+.animation-marker:hover { border-color: #9bb9f4; background: #304968; }
