@@ -2,7 +2,7 @@
 
 ## Mesh Modeling (0.17.0)
 
-3D Studio now supports editable polygon-mesh cubes with persisted vertex/face topology, topology validation, and a first face-extrusion operation. Existing primitive scene objects remain readable; mesh topology is stored as optional scene-object data. This is an initial modeling foundation, not a complete vertex/edge/face selection or professional mesh-editing suite.
+3D Studio now supports editable polygon-mesh cubes with persisted vertex/face topology, topology validation, direct vertex-coordinate editing, and a first face-extrusion operation. Existing primitive scene objects remain readable; mesh topology is stored as optional scene-object data. This is an initial modeling foundation, not a complete vertex/edge/face selection or professional mesh-editing suite.
 
 ## Advanced 3D Viewport (0.16.0)
 
