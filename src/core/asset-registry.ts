@@ -44,7 +44,7 @@ export class AssetRegistry {
   async refresh(sourceFiles?: ProjectFileRecord[]): Promise<AssetDescriptor[]> {
     const files = sourceFiles ?? await getFiles(this.projectId, { hydrate: false });
     this.assets = files
-      .filter((file) => file.kind === 'file' && !file.path.endsWith('/.keep'))
+      .filter((file) => file.kind === 'file' && !file.path.endsWith('/.keep') && file.path !== '.editor/asset-library.json')
       .map((file) => this.describe(file));
     this.byPath = new Map(this.assets.map((asset) => [asset.path, asset]));
     return this.list();
