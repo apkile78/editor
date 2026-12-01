@@ -145,6 +145,7 @@ export class ThreeWorkshop {
     const name = type === 'box' ? 'Cube' : type === 'sphere' ? 'Sphere' : 'Plane';
     const material = new THREE.MeshStandardMaterial({ color: type === 'plane' ? '#82a4dc' : '#7f9ed1', roughness: 0.62, metalness: 0.05 });
     const mesh = new THREE.Mesh(geometry, material);
+    this.applyWireframe(mesh);
     mesh.name = name;
     mesh.userData.editorId = id;
     mesh.userData.editorType = type;
@@ -242,6 +243,7 @@ export class ThreeWorkshop {
       else if (item.type === 'plane') geometry = new THREE.PlaneGeometry(2, 2);
       else geometry = new THREE.BoxGeometry(1.25, 1.25, 1.25);
       const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: item.color, roughness: 0.62 }));
+      this.applyWireframe(mesh);
       mesh.name = item.name;
       mesh.userData.editorId = item.id;
       mesh.userData.editorType = item.type;
@@ -316,12 +318,14 @@ export class ThreeWorkshop {
   }
   toggleGrid(): boolean { this.gridVisible = !this.gridVisible; this.grid.visible = this.gridVisible; return this.gridVisible; }
   toggleAxes(): boolean { this.axesVisible = !this.axesVisible; this.axes.visible = this.axesVisible; return this.axesVisible; }
+  private applyWireframe(mesh: THREE.Mesh): void {
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const material of materials) if ('wireframe' in material) (material as THREE.MeshStandardMaterial).wireframe = this.wireframeEnabled;
+  }
+
   toggleWireframe(): boolean {
     this.wireframeEnabled = !this.wireframeEnabled;
-    for (const mesh of this.objects.values()) {
-      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      for (const material of materials) if ('wireframe' in material) (material as THREE.MeshStandardMaterial).wireframe = this.wireframeEnabled;
-    }
+    for (const mesh of this.objects.values()) this.applyWireframe(mesh);
     return this.wireframeEnabled;
   }
   getViewportStats(): { objects: number; triangles: number; drawCalls: number } {
