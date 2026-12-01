@@ -4,7 +4,6 @@ import { CodeEditor, type CodeProblem } from './editors/code-editor';
 import { AssetRegistry } from './core/asset-registry';
 import { AssetBrowser } from './ui/asset-browser';
 import { ThreeWorkshop, type SelectionInfo } from './viewport/three-workshop';
-import type { AnimationDocument } from './viewport/animation';
 import { GameStudio } from './viewport/game-studio';
 import { GameRuntime, collectGameRuntimeAssets } from './viewport/game-runtime';
 import type { GameSceneDocument, ProjectFileRecord, ProjectRecord, SceneDocument, SceneObjectRecord, TreeNode, WorkspaceId } from './core/types';
