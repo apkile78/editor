@@ -321,11 +321,11 @@ export async function exportProjectZip(projectId: string): Promise<Blob> {
       : await getFile(projectId, file.path);
     if (loaded) archiveFiles.push({ path: file.path, kind: 'file', content: loaded.content });
   }
+  if (!archiveFiles.some(file => file.path === '.editor')) archiveFiles.push({ path: '.editor', kind: 'directory', content: '' });
   const manifest = await createProjectArchiveManifest(project.name, archiveFiles.map(file => ({
     ...file,
     mimeType: files.find(item => item.path === file.path)?.mimeType,
   })));
-  if (!archiveFiles.some(file => file.path === '.editor')) archiveFiles.push({ path: '.editor', kind: 'directory', content: '' });
   archiveFiles.push({ path: '.editor/project-manifest.json', kind: 'file', content: JSON.stringify(manifest, null, 2) });
   return writeZipInWorker(archiveFiles);
 }
