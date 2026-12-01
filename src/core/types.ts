@@ -93,7 +93,7 @@ export interface ProjectFileHandleRecord {
 export interface SceneObjectRecord {
   id: string;
   name: string;
-  type: 'box' | 'sphere' | 'plane';
+  type: 'box' | 'sphere' | 'plane' | 'mesh';
   position: [number, number, number];
   rotation: [number, number, number];
   scale: [number, number, number];
