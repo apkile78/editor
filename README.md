@@ -8,7 +8,7 @@
 
 Editor now has a shared runtime adapter registry for browser, WebAssembly, local, and remote targets. Project Setup reports which runtime foundations are available in the current browser and which executor connections are absent. Browser Preview and the built-in 2D Playtest are dispatched as explicit browser actions. Browser capability detection reports WebAssembly, WebGL2, WebGPU, secure-context, worker, OffscreenCanvas, File System Access, OPFS, Web Audio, and WebCodecs support without requesting permissions.
 
-The WebAssembly adapter currently compiles a selected module and reports its imports and exports; it deliberately does not instantiate guest code or invoke exported functions. Local and remote targets remain adapter interfaces only—no shell, local companion, remote service, or backend is included. Project commands remain metadata until a matching adapter is connected. This preserves the security boundary of the static GitHub Pages app.
+The WebAssembly adapter currently compiles supplied module bytes and reports their imports and exports; it deliberately does not instantiate guest code or invoke exported functions. Local and remote targets remain adapter interfaces only—no shell, local companion, remote service, or backend is included. Project commands remain metadata until a matching adapter is connected. This preserves the security boundary of the static GitHub Pages app.
 
 ## Universal Project System 0.13.0
 
