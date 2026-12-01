@@ -4,7 +4,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import type { SceneDocument, SceneObjectRecord } from '../core/types';
 import { createEditableCube, extrudeMeshFace, moveMeshVertex, toBufferGeometry, validateEditableMesh, type EditableMeshData } from './mesh-model';
 import { createDefaultMaterialGraph, evaluateMaterialGraph, updatePbrNode, validateMaterialGraph, type MaterialGraph, type PbrMaterialValues } from './material-graph';
-import { createDefaultAnimation, sampleTrack, upsertTransformKeyframe, validateAnimationDocument, type AnimatedProperty, type AnimationDocument } from './animation';
+import { createDefaultAnimation, sampleTrack, upsertTransformKeyframe, validateAnimationDocument, type AnimatedProperty, type AnimationDocument, type KeyframeInterpolation } from './animation';
 
 export interface SelectionInfo {
   id: string;
@@ -36,6 +36,7 @@ export class ThreeWorkshop {
   private currentFrame = 0;
   private playback = false;
   private lastPlaybackTime = 0;
+  private keyframeInterpolation: KeyframeInterpolation = 'smooth';
 
   constructor(
     private readonly host: HTMLElement,
@@ -331,9 +332,9 @@ export class ThreeWorkshop {
 
   private activeClip() { return this.animation.clips.find((clip) => clip.id === this.animation.activeClipId) ?? this.animation.clips[0]; }
 
-  animationState(): { frame: number; fps: number; duration: number; playing: boolean; tracks: number; keyframes: number; markers: number[] } {
+  animationState(): { frame: number; fps: number; duration: number; playing: boolean; tracks: number; keyframes: number; markers: number[]; interpolation: KeyframeInterpolation } {
     const clip = this.activeClip();
-    return { frame: Math.floor(this.currentFrame), fps: this.animation.fps, duration: clip.duration, playing: this.playback, tracks: clip.tracks.length, keyframes: clip.tracks.reduce((sum, track) => sum + track.keyframes.length, 0), markers: [...new Set(clip.tracks.flatMap((track) => track.keyframes.map((key) => key.frame)))].sort((a, b) => a - b) };
+    return { frame: Math.floor(this.currentFrame), fps: this.animation.fps, duration: clip.duration, playing: this.playback, tracks: clip.tracks.length, keyframes: clip.tracks.reduce((sum, track) => sum + track.keyframes.length, 0), markers: [...new Set(clip.tracks.flatMap((track) => track.keyframes.map((key) => key.frame)))].sort((a, b) => a - b), interpolation: this.keyframeInterpolation };
   }
 
   setPlayback(playing: boolean): void {
@@ -368,7 +369,7 @@ export class ThreeWorkshop {
     };
     for (const property of ['position', 'rotation', 'scale'] as const) {
       const index = clip.tracks.findIndex((track) => track.objectId === objectId && track.property === property);
-      const next = upsertTransformKeyframe(index >= 0 ? clip.tracks[index] : undefined, objectId, property, Math.round(this.currentFrame), values[property]);
+      const next = upsertTransformKeyframe(index >= 0 ? clip.tracks[index] : undefined, objectId, property, Math.round(this.currentFrame), values[property], this.keyframeInterpolation);
       if (index >= 0) clip.tracks[index] = next; else clip.tracks.push(next);
     }
     this.emitChange();
@@ -397,6 +398,7 @@ export class ThreeWorkshop {
     this.animation = validateAnimationDocument(document.animation) ? structuredClone(document.animation) : createDefaultAnimation();
     this.currentFrame = 0;
     this.playback = false;
+    this.keyframeInterpolation = 'smooth';
     for (const item of document.objects) {
       let geometry: THREE.BufferGeometry;
       if (item.meshData) geometry = this.makeEditableGeometry(item.meshData);
@@ -421,8 +423,9 @@ export class ThreeWorkshop {
     this.applyAnimationFrame();
   }
 
-  setKeyframeInterpolation(interpolation: 'step' | 'linear' | 'smooth'): void {
-    if (!this.selected) throw new Error('Select an animated object first.');
+  setKeyframeInterpolation(interpolation: KeyframeInterpolation): void {
+    this.keyframeInterpolation = interpolation;
+    if (!this.selected) return;
     const objectId = String(this.selected.userData.editorId);
     const clip = this.activeClip();
     let updated = false;
@@ -431,8 +434,7 @@ export class ThreeWorkshop {
       const key = track.keyframes.find((item) => item.frame === Math.round(this.currentFrame));
       if (key) { key.interpolation = interpolation; updated = true; }
     }
-    if (!updated) throw new Error('Add keyframes for this object at the current frame first.');
-    this.emitChange();
+    if (updated) this.emitChange();
   }
 
   document(): SceneDocument {
