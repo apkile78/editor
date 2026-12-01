@@ -73,10 +73,10 @@ export function sampleTrack(track: TransformAnimationTrack, frame: number): [num
   return left.value.map((value, index) => value + (right.value[index] - value) * amount) as [number, number, number];
 }
 
-export function upsertTransformKeyframe(track: TransformAnimationTrack | undefined, objectId: string, property: AnimatedProperty, frame: number, value: [number, number, number]): TransformAnimationTrack {
+export function upsertTransformKeyframe(track: TransformAnimationTrack | undefined, objectId: string, property: AnimatedProperty, frame: number, value: [number, number, number], interpolation: KeyframeInterpolation = 'smooth'): TransformAnimationTrack {
   const result: TransformAnimationTrack = track ? { ...track, keyframes: [...track.keyframes] } : { objectId, property, keyframes: [] };
   const existing = result.keyframes.findIndex((key) => key.frame === frame);
-  const keyframe: TransformKeyframe = { frame, value: [...value], interpolation: 'smooth' };
+  const keyframe: TransformKeyframe = { frame, value: [...value], interpolation };
   if (existing >= 0) result.keyframes[existing] = keyframe;
   else result.keyframes.push(keyframe);
   result.keyframes.sort((a, b) => a.frame - b.frame);
