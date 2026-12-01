@@ -151,7 +151,7 @@ export class ThreeWorkshop {
 
   private createMaterial(graph?: MaterialGraph, fallbackColor = '#7f9ed1'): THREE.MeshStandardMaterial {
     const material = new THREE.MeshStandardMaterial({ color: fallbackColor, roughness: 0.62, metalness: 0.05 });
-    if (graph) this.applyMaterialGraph(material, graph);
+    if (graph && validateMaterialGraph(graph).length === 0) this.applyMaterialGraph(material, graph);
     return material;
   }
 
@@ -166,7 +166,7 @@ export class ThreeWorkshop {
   getSelectedMaterial(): PbrMaterialValues | undefined {
     if (!this.selected) return undefined;
     const graph = this.selected.userData.materialGraph as MaterialGraph | undefined;
-    return graph ? evaluateMaterialGraph(graph) : { color: `#${(this.selected.material as THREE.MeshStandardMaterial).color.getHexString()}`, roughness: (this.selected.material as THREE.MeshStandardMaterial).roughness, metalness: (this.selected.material as THREE.MeshStandardMaterial).metalness };
+    return graph && validateMaterialGraph(graph).length === 0 ? evaluateMaterialGraph(graph) : { color: `#${(this.selected.material as THREE.MeshStandardMaterial).color.getHexString()}`, roughness: (this.selected.material as THREE.MeshStandardMaterial).roughness, metalness: (this.selected.material as THREE.MeshStandardMaterial).metalness };
   }
 
   updateSelectedMaterial(values: Partial<PbrMaterialValues>): void {
@@ -327,7 +327,7 @@ export class ThreeWorkshop {
       else if (item.type === 'plane') geometry = new THREE.PlaneGeometry(2, 2);
       else geometry = new THREE.BoxGeometry(1.25, 1.25, 1.25);
       const mesh = new THREE.Mesh(geometry, this.createMaterial(item.materialGraph, item.color));
-      if (item.materialGraph) mesh.userData.materialGraph = item.materialGraph;
+      if (item.materialGraph && validateMaterialGraph(item.materialGraph).length === 0) mesh.userData.materialGraph = item.materialGraph;
       this.applyWireframe(mesh);
       mesh.name = item.name;
       mesh.userData.editorId = item.id;
