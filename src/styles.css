@@ -606,3 +606,31 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent-stro
 .material-node.output-node i { color: #a8d5b9; }
 .node-link { overflow: hidden; color: #8ca5cf; font-family: var(--font-mono); font-size: 12px; text-align: center; }
 .node-editor-note { padding: 0 9px 9px; color: var(--faint); font-size: 9px; line-height: 1.5; }
+
+
+/* Animation and Rigging 0.19.0 */
+.scene-viewport { inset: 0 0 132px; }
+.scene-empty { inset: 0 0 132px; }
+.animation-timeline { position: absolute; z-index: 4; inset: auto 0 0; height: 132px; display: grid; grid-template-rows: 42px 28px minmax(0, 1fr); min-width: 0; border-top: 1px solid #354158; background: #141b27; box-shadow: 0 -8px 24px #080d1680; }
+.animation-toolbar { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 9px; border-bottom: 1px solid #293448; }
+.animation-toolbar > strong { margin-right: auto; color: #aab9d0; font-size: 9px; letter-spacing: .8px; white-space: nowrap; }
+.animation-toolbar label { display: inline-flex; align-items: center; gap: 4px; color: #8190a7; font-size: 9px; white-space: nowrap; }
+.animation-toolbar input, .animation-toolbar select { width: 48px; height: 23px; padding: 2px 4px; border: 1px solid #35445b; border-radius: 4px; background: #0f1621; color: #d7e2f4; font: 10px var(--font-mono); }
+.animation-toolbar select { width: 66px; }
+.animation-toolbar .tool-button { height: 25px; padding: 0 7px; font-size: 9px; }
+.animation-readout { min-width: 90px; color: #a9bbd8; text-align: right; font: 10px var(--font-mono); white-space: nowrap; }
+.animation-scrubber { width: calc(100% - 20px); margin: 5px 10px; accent-color: #9bb9f4; cursor: pointer; }
+.animation-track-summary { overflow: auto; padding: 5px 10px; border-top: 1px solid #222d3e; color: #8291a8; font: 9px var(--font-mono); white-space: nowrap; }
+@media (max-width: 900px) {
+  .animation-toolbar { gap: 3px; padding: 0 5px; }
+  .animation-toolbar > strong { font-size: 8px; }
+  .animation-toolbar .tool-button { padding: 0 5px; font-size: 8px; }
+  .animation-toolbar label { gap: 2px; font-size: 8px; }
+  .animation-toolbar input { width: 38px; }
+  .animation-readout { min-width: 66px; font-size: 8px; }
+}
+
+.animation-track-summary { display: flex; align-items: center; gap: 6px; }
+.animation-track-summary > span { margin-right: 4px; }
+.animation-marker { flex: 0 0 auto; padding: 3px 6px; border: 1px solid #435979; border-radius: 4px; background: #24354d; color: #c6d8f5; font: 9px var(--font-mono); cursor: pointer; }
+.animation-marker:hover { border-color: #9bb9f4; background: #304968; }

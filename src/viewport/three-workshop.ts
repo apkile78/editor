@@ -4,6 +4,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import type { SceneDocument, SceneObjectRecord } from '../core/types';
 import { createEditableCube, extrudeMeshFace, moveMeshVertex, toBufferGeometry, validateEditableMesh, type EditableMeshData } from './mesh-model';
 import { createDefaultMaterialGraph, evaluateMaterialGraph, updatePbrNode, validateMaterialGraph, type MaterialGraph, type PbrMaterialValues } from './material-graph';
+import { createDefaultAnimation, sampleTrack, upsertTransformKeyframe, validateAnimationDocument, type AnimatedProperty, type AnimationDocument, type KeyframeInterpolation } from './animation';
 
 export interface SelectionInfo {
   id: string;
@@ -31,12 +32,18 @@ export class ThreeWorkshop {
   private frame = 0;
   private running = false;
   private selected?: THREE.Mesh;
+  private animation: AnimationDocument = createDefaultAnimation();
+  private currentFrame = 0;
+  private playback = false;
+  private lastPlaybackTime = 0;
+  private keyframeInterpolation: KeyframeInterpolation = 'smooth';
 
   constructor(
     private readonly host: HTMLElement,
     private readonly onChange: (document: SceneDocument) => void,
     private readonly onSelection: (selection?: SelectionInfo) => void,
     private readonly onContextMenu: (selection: SelectionInfo | undefined, point: { x: number; y: number }) => void,
+    private readonly onAnimationUpdate?: (state: ReturnType<ThreeWorkshop['animationState']>) => void,
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -120,10 +127,19 @@ export class ThreeWorkshop {
     if (!this.running) return;
     this.frame = requestAnimationFrame(this.animate);
     this.orbit.update();
+    if (this.playback) {
+      const elapsed = Math.max(0, Math.min(0.1, (performance.now() - this.lastPlaybackTime) / 1000));
+      this.lastPlaybackTime = performance.now();
+      const clip = this.activeClip();
+      this.currentFrame = (this.currentFrame + elapsed * this.animation.fps) % (clip.duration + 1);
+      this.applyAnimationFrame();
+    }
     this.renderer.render(this.scene, this.camera);
+    this.onAnimationUpdate?.(this.animationState());
   };
 
   setActive(active: boolean): void {
+    if (!active) this.setPlayback(false);
     if (active === this.running) return;
     this.running = active;
     if (active) { this.resize(); this.animate(); }
@@ -291,7 +307,9 @@ export class ThreeWorkshop {
     this.transform.detach();
     this.selected = undefined;
     this.scene.remove(mesh);
-    this.objects.delete(String(mesh.userData.editorId));
+    const deletedId = String(mesh.userData.editorId);
+    this.objects.delete(deletedId);
+    for (const clip of this.animation.clips) clip.tracks = clip.tracks.filter((track) => track.objectId !== deletedId);
     mesh.geometry.dispose();
     if (Array.isArray(mesh.material)) mesh.material.forEach((material: THREE.Material) => material.dispose());
     else mesh.material.dispose();
@@ -312,6 +330,63 @@ export class ThreeWorkshop {
     this.onSelection(this.selectionInfo());
   }
 
+  private activeClip() { return this.animation.clips.find((clip) => clip.id === this.animation.activeClipId) ?? this.animation.clips[0]; }
+
+  animationState(): { frame: number; fps: number; duration: number; playing: boolean; tracks: number; keyframes: number; markers: number[]; interpolation: KeyframeInterpolation } {
+    const clip = this.activeClip();
+    return { frame: Math.floor(this.currentFrame), fps: this.animation.fps, duration: clip.duration, playing: this.playback, tracks: clip.tracks.length, keyframes: clip.tracks.reduce((sum, track) => sum + track.keyframes.length, 0), markers: [...new Set(clip.tracks.flatMap((track) => track.keyframes.map((key) => key.frame)))].sort((a, b) => a - b), interpolation: this.keyframeInterpolation };
+  }
+
+  setPlayback(playing: boolean): void {
+    this.playback = playing;
+    this.lastPlaybackTime = performance.now();
+  }
+
+  setAnimationFrame(frame: number): void {
+    const clip = this.activeClip();
+    this.currentFrame = Math.max(0, Math.min(clip.duration, Math.round(frame)));
+    this.applyAnimationFrame();
+  }
+
+  setAnimationSettings(fps: number, duration: number): void {
+    if (!Number.isFinite(fps) || fps < 1 || fps > 240 || !Number.isInteger(duration) || duration < 1 || duration > 100000) throw new Error('FPS must be 1–240 and duration must be 1–100,000 frames.');
+    this.animation.fps = Math.round(fps);
+    const clip = this.activeClip();
+    clip.duration = duration;
+    clip.tracks = clip.tracks.map((track) => ({ ...track, keyframes: track.keyframes.filter((key) => key.frame <= duration) }));
+    this.currentFrame = Math.min(this.currentFrame, duration);
+    this.emitChange();
+  }
+
+  addTransformKeyframes(): void {
+    if (!this.selected) throw new Error('Select an object before adding keyframes.');
+    const clip = this.activeClip();
+    const objectId = String(this.selected.userData.editorId);
+    const values: Record<AnimatedProperty, [number, number, number]> = {
+      position: [this.selected.position.x, this.selected.position.y, this.selected.position.z],
+      rotation: [this.selected.rotation.x, this.selected.rotation.y, this.selected.rotation.z],
+      scale: [this.selected.scale.x, this.selected.scale.y, this.selected.scale.z],
+    };
+    for (const property of ['position', 'rotation', 'scale'] as const) {
+      const index = clip.tracks.findIndex((track) => track.objectId === objectId && track.property === property);
+      const next = upsertTransformKeyframe(index >= 0 ? clip.tracks[index] : undefined, objectId, property, Math.round(this.currentFrame), values[property], this.keyframeInterpolation);
+      if (index >= 0) clip.tracks[index] = next; else clip.tracks.push(next);
+    }
+    this.emitChange();
+  }
+
+  private applyAnimationFrame(): void {
+    const clip = this.activeClip();
+    for (const track of clip.tracks) {
+      const mesh = this.objects.get(track.objectId);
+      const value = sampleTrack(track, this.currentFrame);
+      if (!mesh || !value) continue;
+      if (track.property === 'position') mesh.position.fromArray(value);
+      else if (track.property === 'rotation') mesh.rotation.fromArray(value);
+      else mesh.scale.fromArray(value);
+    }
+  }
+
   load(document: SceneDocument): void {
     for (const mesh of this.objects.values()) {
       this.scene.remove(mesh);
@@ -320,6 +395,10 @@ export class ThreeWorkshop {
       else mesh.material.dispose();
     }
     this.objects.clear();
+    this.animation = validateAnimationDocument(document.animation) ? structuredClone(document.animation) : createDefaultAnimation();
+    this.currentFrame = 0;
+    this.playback = false;
+    this.keyframeInterpolation = 'smooth';
     for (const item of document.objects) {
       let geometry: THREE.BufferGeometry;
       if (item.meshData) geometry = this.makeEditableGeometry(item.meshData);
@@ -341,11 +420,27 @@ export class ThreeWorkshop {
       this.objects.set(item.id, mesh);
     }
     this.select(undefined);
+    this.applyAnimationFrame();
+  }
+
+  setKeyframeInterpolation(interpolation: KeyframeInterpolation): void {
+    this.keyframeInterpolation = interpolation;
+    if (!this.selected) return;
+    const objectId = String(this.selected.userData.editorId);
+    const clip = this.activeClip();
+    let updated = false;
+    for (const track of clip.tracks) {
+      if (track.objectId !== objectId) continue;
+      const key = track.keyframes.find((item) => item.frame === Math.round(this.currentFrame));
+      if (key) { key.interpolation = interpolation; updated = true; }
+    }
+    if (updated) this.emitChange();
   }
 
   document(): SceneDocument {
     return {
       version: 1,
+      animation: structuredClone(this.animation),
       objects: [...this.objects.values()].map((mesh) => ({
         id: String(mesh.userData.editorId),
         name: mesh.name,

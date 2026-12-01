@@ -1547,6 +1547,76 @@ async function renameCurrentProject(): Promise<void> {
   catch (error) { toast(error instanceof Error ? error.message : 'Could not rename project.', 'error'); }
 }
 
+function renderAnimationTimeline(): void {
+  const scene = state.scene;
+  const readout = document.querySelector<HTMLElement>('#animation-readout');
+  const scrubber = document.querySelector<HTMLInputElement>('#animation-scrubber');
+  const summary = document.querySelector<HTMLElement>('#animation-track-summary');
+  const play = document.querySelector<HTMLButtonElement>('[data-animation-action="toggle"]');
+  const fps = document.querySelector<HTMLInputElement>('#animation-fps');
+  const duration = document.querySelector<HTMLInputElement>('#animation-duration');
+  if (!scene) {
+    if (readout) readout.textContent = 'Frame 0 / 120';
+    if (summary) summary.textContent = 'Open a project and select an object to animate.';
+    return;
+  }
+  const state = scene.animationState();
+  if (readout) readout.textContent = `Frame ${state.frame} / ${state.duration}`;
+  if (scrubber) { scrubber.max = String(state.duration); if (document.activeElement !== scrubber) scrubber.value = String(state.frame); }
+  if (fps && document.activeElement !== fps) fps.value = String(state.fps);
+  if (duration && document.activeElement !== duration) duration.value = String(state.duration);
+  if (play) play.textContent = state.playing ? 'Ⅱ Pause' : '▶ Play';
+  const interpolation = document.querySelector<HTMLSelectElement>('#animation-interpolation');
+  if (interpolation && document.activeElement !== interpolation) interpolation.value = state.interpolation;
+  if (summary) {
+    const markerSignature = `${state.tracks}:${state.keyframes}:${state.markers.join(',')}`;
+    if (summary.dataset.markerSignature !== markerSignature) {
+      summary.dataset.markerSignature = markerSignature;
+      summary.innerHTML = state.keyframes
+        ? `<span>${state.tracks} transform tracks · ${state.keyframes} keyframes</span>${state.markers.map((frame) => `<button type="button" class="animation-marker" data-animation-frame="${frame}" aria-label="Go to frame ${frame}">◆ ${frame}</button>`).join('')}`
+        : 'No keyframes yet. Select an object, set its transform, then choose Add Keyframes.';
+      summary.querySelectorAll<HTMLButtonElement>('[data-animation-frame]').forEach((button) => button.addEventListener('click', () => {
+        scene.setPlayback(false);
+        scene.setAnimationFrame(Number(button.dataset.animationFrame));
+        renderAnimationTimeline();
+      }));
+    }
+  }
+}
+
+function bindAnimationTimeline(): void {
+  document.querySelectorAll<HTMLButtonElement>('[data-animation-action]').forEach((button) => button.addEventListener('click', () => {
+    const scene = state.scene;
+    if (!scene) { toast('Open a project in 3D Studio first.', 'error'); return; }
+    try {
+      const action = button.dataset.animationAction;
+      if (action === 'toggle') scene.setPlayback(!scene.animationState().playing);
+      else if (action === 'start') { scene.setPlayback(false); scene.setAnimationFrame(0); }
+      else if (action === 'end') { scene.setPlayback(false); scene.setAnimationFrame(scene.animationState().duration); }
+      else if (action === 'keyframe') scene.addTransformKeyframes();
+      renderAnimationTimeline();
+    } catch (error) { toast(error instanceof Error ? error.message : 'Animation action failed.', 'error'); }
+  }));
+  document.querySelector<HTMLInputElement>('#animation-scrubber')?.addEventListener('input', (event) => {
+    const value = Number((event.currentTarget as HTMLInputElement).value);
+    state.scene?.setPlayback(false);
+    state.scene?.setAnimationFrame(value);
+    renderAnimationTimeline();
+  });
+  const updateSettings = () => {
+    const fps = Number(document.querySelector<HTMLInputElement>('#animation-fps')?.value);
+    const duration = Number(document.querySelector<HTMLInputElement>('#animation-duration')?.value);
+    try { state.scene?.setAnimationSettings(fps, duration); renderAnimationTimeline(); }
+    catch (error) { toast(error instanceof Error ? error.message : 'Invalid animation settings.', 'error'); renderAnimationTimeline(); }
+  };
+  document.querySelector<HTMLInputElement>('#animation-fps')?.addEventListener('change', updateSettings);
+  document.querySelector<HTMLInputElement>('#animation-duration')?.addEventListener('change', updateSettings);
+  document.querySelector<HTMLSelectElement>('#animation-interpolation')?.addEventListener('change', (event) => {
+    try { state.scene?.setKeyframeInterpolation((event.currentTarget as HTMLSelectElement).value as 'step' | 'linear' | 'smooth'); renderAnimationTimeline(); }
+    catch (error) { toast(error instanceof Error ? error.message : 'Could not change keyframe interpolation.', 'error'); }
+  });
+}
+
 async function showInspector(selection?: SelectionInfo): Promise<void> {
   if (!selection || !state.scene) {
     inspectorContent.innerHTML = '<div class="inspector-empty"><div class="inspector-cube">◇</div><strong>Nothing selected</strong><span>Select an object in the 3D workspace to inspect its properties.</span></div>';
@@ -1868,9 +1938,10 @@ async function setWorkspace(workspace: WorkspaceId): Promise<void> {
           // The user may have switched projects/workspaces while the connected
           // folder was being read. Never attach an old project's scene here.
           if (state.project?.id !== projectId || state.workspace !== 'model3d' || state.scene) return;
-          const workshop = new ThreeWorkshop(sceneHost, (doc) => void saveScene(doc), (selection) => void showInspector(selection), (selection, point) => showSceneContextMenu(selection, point.x, point.y));
+          const workshop = new ThreeWorkshop(sceneHost, (doc) => void saveScene(doc), (selection) => void showInspector(selection), (selection, point) => showSceneContextMenu(selection, point.x, point.y), () => renderAnimationTimeline());
           state.scene = workshop;
           workshop.load(sceneDocument);
+          renderAnimationTimeline();
           tools.querySelectorAll<HTMLButtonElement>('button').forEach((button) => { button.disabled = false; });
         } catch (error) {
           if (state.project?.id === projectId && state.workspace === 'model3d') {
@@ -2276,6 +2347,7 @@ function showSceneContextMenu(selection: SelectionInfo | undefined, x: number, y
 
 function bindEvents(): void {
  registerCoreCommands();
+ bindAnimationTimeline();
  document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.shiftKey&&event.key.toLowerCase()==='p'){event.preventDefault();showCommandPalette();}});
 
   bindPanelSplitters();
