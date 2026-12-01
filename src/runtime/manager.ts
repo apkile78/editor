@@ -126,7 +126,7 @@ export class WebAssemblyRuntimeAdapter implements RuntimeAdapter {
     if (!request.wasmBytes?.byteLength) {
       throw new Error('Select a .wasm module before requesting WebAssembly preparation.');
     }
-    const module = await WebAssembly.compile(request.wasmBytes);
+    const module = await WebAssembly.compile(request.wasmBytes as BufferSource);
     const imports = WebAssembly.Module.imports(module).map((item) => item.module + '.' + item.name + ' (' + item.kind + ')');
     const exports = WebAssembly.Module.exports(module).map((item) => item.name + ' (' + item.kind + ')');
     return {
