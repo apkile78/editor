@@ -178,7 +178,7 @@ The production build is written to `dist/`.
 
 1. Create a GitHub repository and put the contents of this project in its `main` branch.
 2. In repository **Settings → Pages**, set the build/deploy source to **GitHub Actions**.
-3. Push to `main` or manually start **Deploy Editor to GitHub Pages** from the Actions tab.
+3. Manually start **Deploy Editor to GitHub Pages** from the Actions tab whenever you want to publish.
 4. Open the Pages URL shown by the deployment workflow.
 
 Vite uses relative asset paths so the build can be hosted at a GitHub Pages repository subpath.

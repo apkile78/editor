@@ -58,7 +58,12 @@ export class ThreeWorkshop {
     this.scene.add(axes);
 
     this.transform = new TransformControls(this.camera, this.renderer.domElement);
-    this.transform.addEventListener('dragging-changed', (event: { value: boolean }) => { this.orbit.enabled = !event.value; });
+    this.transform.addEventListener('dragging-changed', (event) => {
+      if (typeof event.value !== 'boolean') {
+        throw new TypeError('TransformControls emitted an invalid dragging state.');
+      }
+      this.orbit.enabled = !event.value;
+    });
     this.transform.addEventListener('objectChange', () => this.emitChange());
     this.scene.add(this.transform.getHelper());
 

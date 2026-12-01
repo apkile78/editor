@@ -1,8 +1,6 @@
 name: Deploy Editor to GitHub Pages
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 # Keep the default permission set minimal. The deploy job grants the two

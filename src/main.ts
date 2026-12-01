@@ -1096,7 +1096,7 @@ async function showNewProjectDialog(): Promise<void> {
 }
 
 function renderProjectCommandRows(commands: ProjectCommand[]): string {
-  return commands.map((command, index) => `<div class="project-command-row" data-command-row data-command-id="${safeText(command.id)}">
+  return commands.map((command) => `<div class="project-command-row" data-command-row data-command-id="${safeText(command.id)}">
     <input class="text-field command-label" data-command-label aria-label="Command label" value="${safeText(command.label)}" placeholder="Label" />
     <input class="text-field command-value" data-command-value aria-label="Command" value="${safeText(command.command)}" placeholder="e.g. npm run build" />
     <select class="text-field command-target" data-command-target aria-label="Execution target"><option value="browser" ${command.target === 'browser' ? 'selected' : ''}>Browser</option><option value="local" ${command.target === 'local' ? 'selected' : ''}>Local</option><option value="remote" ${command.target === 'remote' ? 'selected' : ''}>Remote</option></select>
