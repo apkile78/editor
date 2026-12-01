@@ -41,10 +41,12 @@ export function createDefaultMaterialGraph(values: PbrMaterialValues = { color: 
 export function validateMaterialGraph(graph: MaterialGraph): string[] {
   const errors: string[] = [];
   if (!graph || graph.version !== 1 || !Array.isArray(graph.nodes) || !Array.isArray(graph.links)) return ['Unsupported material graph format.'];
+  if (graph.nodes.some((node) => !node || typeof node.id !== 'string' || !['pbr', 'output'].includes(node.type))) return ['Material graph contains an invalid node.'];
   const pbr = graph.nodes.filter((node) => node.type === 'pbr');
   const output = graph.nodes.filter((node) => node.type === 'output');
   if (pbr.length !== 1 || output.length !== 1) errors.push('A material graph needs one PBR node and one output node.');
   const ids = new Set(graph.nodes.map((node) => node.id));
+  if (graph.nodes.some((node) => !node.id.trim())) errors.push('Material node IDs cannot be empty.');
   if (ids.size !== graph.nodes.length) errors.push('Material node IDs must be unique.');
   if (graph.links.length !== 1 || graph.links[0]?.from !== pbr[0]?.id || graph.links[0]?.to !== output[0]?.id) errors.push('Connect the PBR surface output to the material output.');
   if (pbr[0]) {
