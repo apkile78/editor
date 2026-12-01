@@ -417,8 +417,8 @@ export class ThreeWorkshop {
     this.scene.add(skinned);
     this.objects.set(id, skinned);
     if (!this.bindRig(skinned, rig)) throw new Error('Could not bind the generated skeleton to this geometry.');
-    this.select(skinned);
     this.selectedBoneId = rig.bones[0].id;
+    this.select(skinned);
     this.emitChange();
   }
 
@@ -519,6 +519,7 @@ export class ThreeWorkshop {
     const clip = this.activeClip();
     clip.duration = duration;
     clip.tracks = clip.tracks.map((track) => ({ ...track, keyframes: track.keyframes.filter((key) => key.frame <= duration) }));
+    clip.boneTracks = (clip.boneTracks ?? []).map((track) => ({ ...track, keyframes: track.keyframes.filter((key) => key.frame <= duration) }));
     this.currentFrame = Math.min(this.currentFrame, duration);
     this.emitChange();
   }
