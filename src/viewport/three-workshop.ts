@@ -18,6 +18,11 @@ export class ThreeWorkshop {
   private readonly orbit: OrbitControls;
   private readonly transform: TransformControls;
   private readonly raycaster = new THREE.Raycaster();
+  private readonly grid: THREE.GridHelper;
+  private readonly axes: THREE.AxesHelper;
+  private gridVisible = true;
+  private axesVisible = true;
+  private wireframeEnabled = false;
   private readonly pointer = new THREE.Vector2();
   private readonly objects = new Map<string, THREE.Mesh>();
   private resizeObserver?: ResizeObserver;
@@ -52,10 +57,10 @@ export class ThreeWorkshop {
     keyLight.castShadow = true;
     this.scene.add(keyLight);
 
-    const grid = new THREE.GridHelper(20, 20, 0x50617d, 0x303b4e);
-    this.scene.add(grid);
-    const axes = new THREE.AxesHelper(1.5);
-    this.scene.add(axes);
+    this.grid = new THREE.GridHelper(20, 20, 0x50617d, 0x303b4e);
+    this.scene.add(this.grid);
+    this.axes = new THREE.AxesHelper(1.5);
+    this.scene.add(this.axes);
 
     this.transform = new TransformControls(this.camera, this.renderer.domElement);
     this.transform.addEventListener('dragging-changed', (event) => {
@@ -140,6 +145,7 @@ export class ThreeWorkshop {
     const name = type === 'box' ? 'Cube' : type === 'sphere' ? 'Sphere' : 'Plane';
     const material = new THREE.MeshStandardMaterial({ color: type === 'plane' ? '#82a4dc' : '#7f9ed1', roughness: 0.62, metalness: 0.05 });
     const mesh = new THREE.Mesh(geometry, material);
+    this.applyWireframe(mesh);
     mesh.name = name;
     mesh.userData.editorId = id;
     mesh.userData.editorType = type;
@@ -237,6 +243,7 @@ export class ThreeWorkshop {
       else if (item.type === 'plane') geometry = new THREE.PlaneGeometry(2, 2);
       else geometry = new THREE.BoxGeometry(1.25, 1.25, 1.25);
       const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: item.color, roughness: 0.62 }));
+      this.applyWireframe(mesh);
       mesh.name = item.name;
       mesh.userData.editorId = item.id;
       mesh.userData.editorType = item.type;
@@ -267,6 +274,63 @@ export class ThreeWorkshop {
   }
 
   private emitChange(): void { this.onChange(this.document()); }
+
+
+  private frameBounds(bounds: THREE.Box3): void {
+    if (bounds.isEmpty()) { this.resetView(); return; }
+    const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+    const radius = Math.max(sphere.radius, 0.5);
+    const direction = this.camera.position.clone().sub(this.orbit.target).normalize();
+    if (direction.lengthSq() < 0.001) direction.set(1, 0.8, 1).normalize();
+    const distance = Math.max(3, radius / Math.sin(THREE.MathUtils.degToRad(this.camera.fov * 0.5)) * 1.25);
+    this.orbit.target.copy(sphere.center);
+    this.camera.position.copy(sphere.center).addScaledVector(direction, distance);
+    this.camera.near = Math.max(0.01, distance / 1000);
+    this.camera.far = Math.max(1000, distance * 100);
+    this.camera.updateProjectionMatrix();
+    this.camera.lookAt(sphere.center);
+    this.orbit.update();
+  }
+  focusSelected(): void { if (this.selected) this.frameBounds(new THREE.Box3().setFromObject(this.selected)); }
+  frameAll(): void {
+    if (!this.objects.size) { this.resetView(); return; }
+    const bounds = new THREE.Box3();
+    for (const mesh of this.objects.values()) bounds.expandByObject(mesh);
+    this.frameBounds(bounds);
+  }
+  resetView(): void {
+    this.orbit.target.set(0, 0.5, 0); this.camera.up.set(0, 1, 0);
+    this.camera.position.set(6, 5, 8); this.camera.near = 0.1; this.camera.far = 1000;
+    this.camera.lookAt(this.orbit.target); this.camera.updateProjectionMatrix(); this.orbit.update();
+  }
+  setCameraView(view: 'perspective' | 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom'): void {
+    const directions: Record<typeof view, THREE.Vector3> = {
+      perspective: new THREE.Vector3(1, 0.8, 1), front: new THREE.Vector3(0, 0, 1),
+      back: new THREE.Vector3(0, 0, -1), left: new THREE.Vector3(-1, 0, 0),
+      right: new THREE.Vector3(1, 0, 0), top: new THREE.Vector3(0, 1, 0), bottom: new THREE.Vector3(0, -1, 0),
+    };
+    const target = this.orbit.target.clone(), distance = Math.max(8, this.camera.position.distanceTo(target));
+    this.camera.up.set(0, 1, 0);
+    if (view === 'top') this.camera.up.set(0, 0, -1);
+    if (view === 'bottom') this.camera.up.set(0, 0, 1);
+    this.camera.position.copy(target).addScaledVector(directions[view].normalize(), distance);
+    this.camera.lookAt(target); this.orbit.update();
+  }
+  toggleGrid(): boolean { this.gridVisible = !this.gridVisible; this.grid.visible = this.gridVisible; return this.gridVisible; }
+  toggleAxes(): boolean { this.axesVisible = !this.axesVisible; this.axes.visible = this.axesVisible; return this.axesVisible; }
+  private applyWireframe(mesh: THREE.Mesh): void {
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const material of materials) if ('wireframe' in material) (material as THREE.MeshStandardMaterial).wireframe = this.wireframeEnabled;
+  }
+
+  toggleWireframe(): boolean {
+    this.wireframeEnabled = !this.wireframeEnabled;
+    for (const mesh of this.objects.values()) this.applyWireframe(mesh);
+    return this.wireframeEnabled;
+  }
+  getViewportStats(): { objects: number; triangles: number; drawCalls: number } {
+    return { objects: this.objects.size, triangles: this.renderer.info.render.triangles, drawCalls: this.renderer.info.render.calls };
+  }
 
   dispose(): void {
     this.running = false;

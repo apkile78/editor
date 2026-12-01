@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.16.0 — Advanced 3D Viewport
+
+- Added camera presets for perspective, front, back, left, right, top, and bottom views.
+- Added focus-selected and frame-all scene navigation with bounds-aware camera framing.
+- Added viewport grid, axes, and wireframe visibility toggles plus a reset-view command.
+- Added viewport scene statistics API for object count, triangles, and draw calls.
+- Preserved the existing Three.js scene format and local project save flow; no external renderer service is required.
+
+
 ## 0.15.0 — Universal Workspace and Extensions
 
 - Added a versioned workspace layout store with locally saved named profiles for panel dimensions, bottom-panel visibility, and active studio; existing 0.14 layout preferences remain readable.

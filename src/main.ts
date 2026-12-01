@@ -1808,12 +1808,24 @@ async function setWorkspace(workspace: WorkspaceId): Promise<void> {
     inspectorContent.innerHTML = '<div class="inspector-empty"><div class="inspector-cube">{ }</div><strong>Code workspace</strong><span>File and language details will appear here as code intelligence is added.</span></div>';
   } else if (workspace === 'model3d') {
     el('#active-breadcrumb').textContent = state.project ? `${state.project.name} / 3D Workshop` : 'No project selected';
-    tools.innerHTML = '<button class="tool-button" data-scene-add="box">＋ Cube</button><button class="tool-button" data-scene-add="sphere">＋ Sphere</button><button class="tool-button" data-scene-add="plane">＋ Plane</button><span class="tool-separator"></span><button class="tool-button" data-transform-mode="translate">Move</button><button class="tool-button" data-transform-mode="rotate">Rotate</button><button class="tool-button" data-transform-mode="scale">Scale</button>';
+    tools.innerHTML = '<button class="tool-button" data-scene-add="box">＋ Cube</button><button class="tool-button" data-scene-add="sphere">＋ Sphere</button><button class="tool-button" data-scene-add="plane">＋ Plane</button><span class="tool-separator"></span><button class="tool-button selected" data-transform-mode="translate">Move</button><button class="tool-button" data-transform-mode="rotate">Rotate</button><button class="tool-button" data-transform-mode="scale">Scale</button><span class="tool-separator"></span><select class="scene-view-select" data-scene-view aria-label="Viewport camera view"><option value="perspective">Perspective</option><option value="front">Front</option><option value="back">Back</option><option value="left">Left</option><option value="right">Right</option><option value="top">Top</option><option value="bottom">Bottom</option></select><button class="tool-button" data-scene-action="focus">Focus</button><button class="tool-button" data-scene-action="frame-all">Frame All</button><button class="tool-button selected" data-scene-action="grid">Grid</button><button class="tool-button selected" data-scene-action="axes">Axes</button><button class="tool-button" data-scene-action="wireframe">Wireframe</button><button class="tool-button" data-scene-action="reset">Reset View</button>';
     tools.querySelectorAll<HTMLButtonElement>('[data-scene-add]').forEach((button) => button.addEventListener('click', () => state.scene?.add(button.dataset.sceneAdd as SceneObjectRecord['type'])));
     tools.querySelectorAll<HTMLButtonElement>('[data-transform-mode]').forEach((button) => button.addEventListener('click', () => {
       const mode = button.dataset.transformMode as 'translate' | 'rotate' | 'scale';
       state.scene?.setMode(mode);
       tools.querySelectorAll('[data-transform-mode]').forEach((item) => item.classList.toggle('selected', item === button));
+    }));
+    tools.querySelector<HTMLSelectElement>('[data-scene-view]')?.addEventListener('change', (event) => {
+      state.scene?.setCameraView((event.currentTarget as HTMLSelectElement).value as 'perspective' | 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom');
+    });
+    tools.querySelectorAll<HTMLButtonElement>('[data-scene-action]').forEach((button) => button.addEventListener('click', () => {
+      const action = button.dataset.sceneAction;
+      if (action === 'focus') state.scene?.focusSelected();
+      else if (action === 'frame-all') state.scene?.frameAll();
+      else if (action === 'reset') { state.scene?.resetView(); const view = tools.querySelector<HTMLSelectElement>('[data-scene-view]'); if (view) view.value = 'perspective'; }
+      else if (action === 'grid') button.classList.toggle('selected', state.scene?.toggleGrid() ?? false);
+      else if (action === 'axes') button.classList.toggle('selected', state.scene?.toggleAxes() ?? false);
+      else if (action === 'wireframe') button.classList.toggle('selected', state.scene?.toggleWireframe() ?? false);
     }));
     if (!state.project) {
       sceneHost.classList.add('hidden');

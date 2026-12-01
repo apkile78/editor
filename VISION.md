@@ -122,6 +122,7 @@ The roadmap is directional, not a rigid promise or a requirement to finish each 
 | Execution architecture | Runtime and executor adapters | Browser, WebAssembly, local, and remote execution targets are represented honestly and consistently. |
 | Workspace architecture | Shared workspace and extension system | Studios use common project services and can be extended safely. |
 | Workspace and extension foundation (0.15.0) | Layout profiles, command registry, extension manifests and permission-aware lifecycle contracts | Users can save studio layouts, discover core commands, and build against explicit extension APIs; external package isolation and installation remain future work. |
+| Advanced 3D viewport (0.16.0) | Camera presets, framing, visibility controls, viewport diagnostics | 3D Studio gains efficient scene navigation and viewport inspection while retaining project-native scene data. |
 | 3D foundations | Advanced viewport and scene model | More capable scene navigation, organization, transforms, and reusable scene data. |
 | Modeling | Mesh editing and modeling tools | Build and edit 3D assets directly where browser capabilities permit. |
 | Materials | Materials and node editor | Author materials, shaders, and connected visual graphs. |
