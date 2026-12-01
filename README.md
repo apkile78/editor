@@ -1,5 +1,45 @@
 # Editor
 
+## Extension Ecosystem (0.26.0)
+
+Editor can install local extension ZIP packages from the Extensions panel. A package contains `editor-extension.json` and one JavaScript entry file. Installed packages are stored in this browser's IndexedDB and run in sandboxed, opaque-origin iframes with a restrictive Content Security Policy.
+
+The initial package API supports registering commands in the command palette and optional outgoing HTTPS/WSS requests. Every requested permission starts unchecked and requires an explicit user grant. Packages do not receive Editor project files, Editor storage, parent-page DOM access, UI panel injection, or runtime execution. Package scripts run as classic scripts (no ESM imports, npm dependencies, or secondary package files).
+
+Example `editor-extension.json`:
+
+```json
+{
+  "format": "editor-extension",
+  "manifestVersion": 1,
+  "id": "example.hello",
+  "name": "Hello Extension",
+  "version": "1.0.0",
+  "description": "Adds a sample command.",
+  "entry": "main.js",
+  "permissions": ["commands"]
+}
+```
+
+Example `main.js`:
+
+```js
+globalThis.EditorExtensionPackage = {
+  activate(api) {
+    api.registerCommand(
+      { id: "hello", title: "Say hello", description: "A sample extension command" },
+      () => api.log("Hello from the extension.")
+    );
+  },
+  deactivate() {
+    // Release extension-owned resources here.
+  }
+};
+```
+
+Create a ZIP containing those two files at the archive root, then choose **Extensions → Install ZIP package**. Review the package and select only the capabilities it needs. Extensions are local packages, not a signed marketplace: review source code before installation. The current sandbox is a browser isolation boundary, not a formal security audit or a guarantee against browser vulnerabilities.
+
+
 ## Universal Project Interoperability (0.25.0)
 
 Project ZIP backups now use a versioned `.editor/project-manifest.json` inventory with SHA-256 file hashes, project metadata, and declared capability/extension requirements. Import verifies the inventory and file hashes before creating a new local project; it never merges into or overwrites an existing project. Legacy ZIPs without a manifest remain importable through a clearly identified compatibility path.
