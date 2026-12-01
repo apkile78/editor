@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.20.0 — Skeletal Rigging Foundations
+
+- Added a validated skeletal rig model with parented bones and normalized per-vertex skin weights.
+- Added a starter three-bone vertical rig for selected meshes and Three.js SkinnedMesh deformation.
+- Added a visible skeleton helper, bone selection, local rotation editing, and bone-pose keyframes.
+- Extended animation clips with bone rotation tracks that use the existing interpolation and timeline playback.
+- Persisted rig definitions and weights in scene data; legacy scenes without rigs remain compatible.
+- Updated package/app version, lockfile, documentation, product vision, and service-worker cache key.
+- Scoped this release as a rigging foundation; automatic weight painting, arbitrary bone editing, IK, constraints, and advanced deformation remain future work.
+
 ## 0.19.0 — Animation and Rigging Foundations
 
 - Added a versioned, validated animation document with reusable clip metadata and transform tracks.
