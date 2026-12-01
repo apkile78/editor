@@ -36,21 +36,24 @@ export const createDefaultAnimation = (): AnimationDocument => ({
 
 export function validateAnimationDocument(value: unknown): value is AnimationDocument {
   if (!value || typeof value !== 'object') return false;
-  const doc = value as AnimationDocument;
-  if (doc.version !== 1 || !Number.isFinite(doc.fps) || doc.fps < 1 || doc.fps > 240 || !Array.isArray(doc.clips) || !doc.clips.length) return false;
-  if (!doc.clips.some((clip) => clip.id === doc.activeClipId)) return false;
+  const doc = value as Partial<AnimationDocument>;
+  if (doc.version !== 1 || !Number.isFinite(doc.fps) || (doc.fps as number) < 1 || (doc.fps as number) > 240 || !Array.isArray(doc.clips) || !doc.clips.length) return false;
+  const clips = doc.clips as AnimationClip[];
+  if (clips.some((clip) => !clip || typeof clip !== 'object')) return false;
+  if (!clips.some((clip) => clip.id === doc.activeClipId)) return false;
   const clipIds = new Set<string>();
-  for (const clip of doc.clips) {
-    if (!clip || typeof clip.id !== 'string' || !clip.id || clipIds.has(clip.id) || typeof clip.name !== 'string' || !Number.isFinite(clip.duration) || clip.duration < 1 || clip.duration > 100000 || !Array.isArray(clip.tracks)) return false;
+  for (const clip of clips) {
+    if (typeof clip.id !== 'string' || !clip.id || clipIds.has(clip.id) || typeof clip.name !== 'string' || !Number.isInteger(clip.duration) || clip.duration < 1 || clip.duration > 100000 || !Array.isArray(clip.tracks)) return false;
     clipIds.add(clip.id);
     const trackIds = new Set<string>();
     for (const track of clip.tracks) {
+      if (!track || typeof track !== 'object') return false;
       const key = `${track.objectId}:${track.property}`;
-      if (!track.objectId || !['position', 'rotation', 'scale'].includes(track.property) || trackIds.has(key) || !Array.isArray(track.keyframes)) return false;
+      if (typeof track.objectId !== 'string' || !track.objectId || !['position', 'rotation', 'scale'].includes(track.property) || trackIds.has(key) || !Array.isArray(track.keyframes)) return false;
       trackIds.add(key);
       let previous = -1;
       for (const frame of track.keyframes) {
-        if (!Number.isInteger(frame.frame) || frame.frame < 0 || frame.frame > clip.duration || frame.frame <= previous || !Array.isArray(frame.value) || frame.value.length !== 3 || !frame.value.every(Number.isFinite) || !['step', 'linear', 'smooth'].includes(frame.interpolation)) return false;
+        if (!frame || typeof frame !== 'object' || !Number.isInteger(frame.frame) || frame.frame < 0 || frame.frame > clip.duration || frame.frame <= previous || !Array.isArray(frame.value) || frame.value.length !== 3 || !frame.value.every((part) => typeof part === 'number' && Number.isFinite(part)) || !['step', 'linear', 'smooth'].includes(frame.interpolation)) return false;
         previous = frame.frame;
       }
     }
