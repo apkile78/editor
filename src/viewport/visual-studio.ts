@@ -243,6 +243,8 @@ export class VisualStudio {
     else if (['x','y','width','height','fontSize','radius'].includes(key)) {
       const value = Number(target.value); if (Number.isFinite(value)) (item as unknown as Record<string, unknown>)[key] = value;
     }
+    const layerLabel = this.root.querySelector<HTMLElement>(`[data-visual-select="${item.id}"] span:last-child`);
+    if (layerLabel) layerLabel.textContent = item.name;
     const canvasItem = this.root.querySelector<HTMLElement>(`[data-visual-element="${item.id}"]`);
     if (canvasItem) {
       canvasItem.style.left = `${item.x / this.document.artboard.width * 100}%`;
