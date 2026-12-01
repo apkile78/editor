@@ -109,7 +109,7 @@ function encodeBase64Utf8(value: string): string {
 
 export async function inspectExtensionPackage(file: File): Promise<{ manifest: ExtensionPackageManifest; source: string }> {
   if (file.size > MAX_PACKAGE_BYTES) throw new Error('Extension packages are limited to 16 MiB.');
-  const validated = await validateProjectArchiveEntries(await readZipInWorker(file));
+  const validated = await validateProjectArchiveEntries(await readZipInWorker(file, { maxEntries: 64, maxTotalBytes: MAX_PACKAGE_BYTES, maxEntryBytes: MAX_ENTRY_BYTES, maxCompressionRatio: 100 }));
   if (validated.entries.length > 64) throw new Error('Extension packages are limited to 64 archive entries.');
   const manifestEntry = validated.entries.find(entry => entry.path === PACKAGE_MANIFEST_PATH && !entry.directory);
   if (!manifestEntry?.content) throw new Error('Extension package is missing editor-extension.json.');
