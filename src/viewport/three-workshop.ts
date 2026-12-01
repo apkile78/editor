@@ -292,23 +292,34 @@ export class ThreeWorkshop {
 
   duplicateSelected(): void {
     if (!this.selected) return;
-    const copy = this.selected.clone();
-    copy.geometry = this.selected.geometry.clone();
-    if (Array.isArray(this.selected.material)) copy.material = this.selected.material.map((material: THREE.Material) => material.clone());
-    else copy.material = this.selected.material.clone();
+    const source = this.selected;
     const id = crypto.randomUUID();
-    copy.userData = { ...this.selected.userData, editorId: id };
-    copy.name = `${this.selected.name} Copy`;
-    copy.position.x += 1;
-    this.scene.add(copy);
-    this.objects.set(id, copy);
-    if (copy instanceof THREE.SkinnedMesh) {
-      const helper = new THREE.SkeletonHelper(copy);
-      helper.material = new THREE.LineBasicMaterial({ color: 0xf2c66d, depthTest: false });
-      helper.renderOrder = 10;
-      this.scene.add(helper);
-      this.rigHelpers.set(id, helper);
+    const material = Array.isArray(source.material) ? source.material.map((item: THREE.Material) => item.clone()) : source.material.clone();
+    let copy: THREE.Mesh;
+    if (source instanceof THREE.SkinnedMesh) {
+      const rig = this.document().objects.find((item) => item.id === String(source.userData.editorId))?.rig;
+      if (!rig) throw new Error('The selected skeleton could not be serialized for duplication.');
+      const skinned = new THREE.SkinnedMesh(source.geometry.clone(), material);
+      skinned.name = source.name;
+      skinned.position.copy(source.position);
+      skinned.quaternion.copy(source.quaternion);
+      skinned.scale.copy(source.scale);
+      skinned.userData = { ...source.userData, editorId: id };
+      skinned.castShadow = source.castShadow;
+      skinned.receiveShadow = source.receiveShadow;
+      this.scene.add(skinned);
+      if (!this.bindRig(skinned, rig)) throw new Error('Could not duplicate the selected rig.');
+      copy = skinned;
+    } else {
+      copy = source.clone();
+      copy.geometry = source.geometry.clone();
+      copy.material = material;
+      copy.userData = { ...source.userData, editorId: id };
+      this.scene.add(copy);
     }
+    copy.name = `${source.name} Copy`;
+    copy.position.x += 1;
+    this.objects.set(id, copy);
     this.select(copy);
     this.emitChange();
   }
@@ -434,6 +445,7 @@ export class ThreeWorkshop {
     const helper = this.rigHelpers.get(id);
     if (helper) { this.scene.remove(helper); helper.geometry.dispose(); (Array.isArray(helper.material) ? helper.material : [helper.material]).forEach((material) => material.dispose()); this.rigHelpers.delete(id); }
     this.objects.set(id, mesh);
+    for (const clip of this.animation.clips) clip.boneTracks = (clip.boneTracks ?? []).filter((track) => track.objectId !== id);
     this.select(mesh);
     this.emitChange();
   }
