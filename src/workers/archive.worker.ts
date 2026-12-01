@@ -40,6 +40,9 @@ workerScope.onmessage = async (event) => {
         const folded = path.toLocaleLowerCase('en-US');
         if (paths.has(folded)) throw new Error('ZIP contains duplicate or case-colliding paths: ' + path);
         const kind = entry.dir ? 'directory' : 'file';
+        const permissions = (entry as typeof entry & { unixPermissions?: number | string }).unixPermissions;
+        const mode = typeof permissions === 'number' ? permissions : typeof permissions === 'string' ? Number.parseInt(permissions, 8) : 0;
+        if ((mode & 0o170000) === 0o120000) throw new Error('ZIP symbolic links are not supported: ' + path);
         paths.set(folded, kind);
         const metadata = (entry as unknown as { _data?: { compressedSize?: number; uncompressedSize?: number } })._data;
         const compressed = metadata?.compressedSize;
