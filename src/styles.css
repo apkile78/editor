@@ -704,3 +704,5 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent-stro
   .visual-toolbar { gap: 6px; }
   .visual-toolbar button { padding: 4px 6px; }
 }
+
+.coming-soon:has(.visual-studio-host) { display: block; padding: 0; overflow: hidden; background: #111722; }
