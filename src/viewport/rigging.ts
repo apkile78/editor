@@ -37,7 +37,7 @@ export function validateRigDefinition(value: unknown): value is RigDefinition {
   const ids = new Set<string>();
   let roots = 0;
   for (const bone of rig.bones) {
-    if (!bone || typeof bone.id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(bone.id) || ids.has(bone.id) || typeof bone.name !== 'string' || bone.name.length > 80 || !Array.isArray(bone.position) || bone.position.length !== 3 || !bone.position.every((v) => typeof v === 'number' && Number.isFinite(v)) || !Array.isArray(bone.rotation) || bone.rotation.length !== 3 || !bone.rotation.every((v) => typeof v === 'number' && Number.isFinite(v))) return false;
+    if (!bone || typeof bone.id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(bone.id) || ids.has(bone.id) || typeof bone.name !== 'string' || !bone.name.trim() || bone.name.length > 80 || !Array.isArray(bone.position) || bone.position.length !== 3 || !bone.position.every((v) => typeof v === 'number' && Number.isFinite(v)) || !Array.isArray(bone.rotation) || bone.rotation.length !== 3 || !bone.rotation.every((v) => typeof v === 'number' && Number.isFinite(v))) return false;
     if (bone.parentId === null) roots++;
     else if (typeof bone.parentId !== 'string' || bone.parentId === bone.id) return false;
     ids.add(bone.id);
