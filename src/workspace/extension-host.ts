@@ -109,16 +109,21 @@ function encodeBase64Utf8(value: string): string {
 
 export async function inspectExtensionPackage(file: File): Promise<{ manifest: ExtensionPackageManifest; source: string }> {
   if (file.size > MAX_PACKAGE_BYTES) throw new Error('Extension packages are limited to 16 MiB.');
-  const validated = await validateProjectArchiveEntries(await readZipInWorker(file));
+  const validated = await validateProjectArchiveEntries(await readZipInWorker(file, { maxEntries: 64, maxTotalBytes: MAX_PACKAGE_BYTES, maxEntryBytes: MAX_ENTRY_BYTES, maxCompressionRatio: 100 }));
+  if (validated.entries.length > 64) throw new Error('Extension packages are limited to 64 archive entries.');
   const manifestEntry = validated.entries.find(entry => entry.path === PACKAGE_MANIFEST_PATH && !entry.directory);
   if (!manifestEntry?.content) throw new Error('Extension package is missing editor-extension.json.');
+  if (manifestEntry.content.size > 64 * 1024) throw new Error('Extension manifest is limited to 64 KiB.');
   let parsed: unknown;
   try { parsed = JSON.parse(await manifestEntry.content.text()); }
   catch { throw new Error('Extension manifest is not valid JSON.'); }
   const manifest = validateManifest(parsed);
+  if (manifest.entry === PACKAGE_MANIFEST_PATH) throw new Error('Extension entry must be separate from its manifest.');
   const entry = validated.entries.find(item => item.path === manifest.entry && !item.directory);
   if (!entry?.content) throw new Error('Extension entry file was not found: ' + manifest.entry);
   if (entry.content.size > MAX_ENTRY_BYTES) throw new Error('Extension entry file is limited to 1 MiB.');
+  const unexpected = validated.entries.filter(item => !item.directory && item.path !== PACKAGE_MANIFEST_PATH && item.path !== manifest.entry);
+  if (unexpected.length) throw new Error('This release supports a single entry script and manifest; unexpected package files were found.');
   const source = await entry.content.text();
   if (!source.trim()) throw new Error('Extension entry file is empty.');
   return { manifest, source };
@@ -129,8 +134,9 @@ function createSandboxDocument(source: string, token: string, networkAllowed: bo
   const tokenLiteral = JSON.stringify(token);
   const encodedLiteral = JSON.stringify(encoded);
   const connectSource = networkAllowed ? 'https: wss:' : "'none'";
-  return "<!doctype html><meta charset=\\"utf-8\\"><meta http-equiv=\\"Content-Security-Policy\\" content=\\"default-src 'none'; script-src 'unsafe-inline'; connect-src " + connectSource + "; img-src data: blob:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'; navigate-to 'none'\\">" +
-    '<script>const token=' + tokenLiteral + ';const encoded=' + encodedLiteral + ';const send=(type,payload={})=>parent.postMessage({channel:"editor-extension",token,type,payload},"*");const handlers=new Map();const api=Object.freeze({registerCommand(definition,handler){if(!definition||typeof definition.id!=="string"||typeof definition.title!=="string"||typeof handler!=="function")throw new Error("registerCommand requires an id, title, and handler.");handlers.set(definition.id,handler);send("register-command",{id:definition.id,title:definition.title,description:typeof definition.description==="string"?definition.description:""});},log(message){send("log",{message:String(message).slice(0,1000)});}});window.addEventListener("message",event=>{if(event.source!==parent||!event.data||event.data.channel!=="editor-extension-host"||event.data.token!==token)return;if(event.data.type==="execute-command"){const handler=handlers.get(event.data.payload?.id);if(handler)Promise.resolve().then(()=>handler()).catch(error=>send("log",{message:String(error).slice(0,1000)}));}if(event.data.type==="deactivate"&&globalThis.EditorExtensionPackage?.deactivate)Promise.resolve(globalThis.EditorExtensionPackage.deactivate()).finally(()=>send("deactivated"));});try{const source=new TextDecoder().decode(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)));const script=document.createElement("script");script.textContent=source;document.head.append(script);const extension=globalThis.EditorExtensionPackage;if(!extension||typeof extension.activate!=="function")throw new Error("Entry must define globalThis.EditorExtensionPackage.activate(api).");Promise.resolve(extension.activate(api)).then(()=>send("ready")).catch(error=>send("error",{message:String(error)}));}catch(error){send("error",{message:String(error)});}</script>';
+  const csp = "default-src 'none'; script-src 'unsafe-inline'; connect-src " + connectSource + "; img-src data: blob:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'; navigate-to 'none'";
+  return '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + csp + '">' +
+    '<script>const token=' + tokenLiteral + ';const encoded=' + encodedLiteral + ';const send=(type,payload={})=>parent.postMessage({channel:"editor-extension",token,type,payload},"*");const handlers=new Map();const api=Object.freeze({registerCommand(definition,handler){if(!definition||typeof definition.id!=="string"||typeof definition.title!=="string"||typeof handler!=="function")throw new Error("registerCommand requires an id, title, and handler.");handlers.set(definition.id,handler);send("register-command",{id:definition.id,title:definition.title,description:typeof definition.description==="string"?definition.description:""});},log(message){send("log",{message:String(message).slice(0,1000)});}});window.addEventListener("message",event=>{if(event.source!==parent||!event.data||event.data.channel!=="editor-extension-host"||event.data.token!==token)return;if(event.data.type==="execute-command"){const handler=handlers.get(event.data.payload?.id);if(handler)Promise.resolve().then(()=>handler()).catch(error=>send("log",{message:String(error).slice(0,1000)}));}if(event.data.type==="deactivate"&&globalThis.EditorExtensionPackage?.deactivate)Promise.resolve(globalThis.EditorExtensionPackage.deactivate()).finally(()=>send("deactivated"));});try{const source=new TextDecoder().decode(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)));const script=document.createElement("script");script.textContent="(function(){\n"+source+"\n})();";document.head.append(script);const extension=globalThis.EditorExtensionPackage;if(!extension||typeof extension.activate!=="function")throw new Error("Entry must define globalThis.EditorExtensionPackage.activate(api).");Promise.resolve(extension.activate(api)).then(()=>send("ready")).catch(error=>send("error",{message:String(error)}));}catch(error){send("error",{message:String(error)});}</script>';
 }
 
 export class SandboxedExtensionManager {
@@ -179,7 +185,10 @@ export class SandboxedExtensionManager {
     for (const record of stored) {
       if (!record.enabled || activePackageFrames.has(record.manifest.id)) continue;
       try { await this.activateRecord(record); }
-      catch (error) { console.warn('Extension could not be restored:', record.manifest.id, error); }
+      catch (error) {
+        console.warn('Extension could not be restored:', record.manifest.id, error);
+        await writeStoredPackage({ ...record, enabled: false }).catch(() => undefined);
+      }
     }
   }
 
@@ -264,7 +273,24 @@ export class SandboxedExtensionManager {
   private async deactivate(id: string): Promise<void> {
     const active = activePackageFrames.get(id);
     if (!active) return;
-    active.frame.contentWindow?.postMessage({ channel: 'editor-extension-host', token: active.token, type: 'deactivate', payload: {} }, '*');
+    await new Promise<void>(resolve => {
+      let finished = false;
+      let timeout = 0;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        window.clearTimeout(timeout);
+        window.removeEventListener('message', acknowledgement);
+        resolve();
+      };
+      const acknowledgement = (event: MessageEvent) => {
+        if (event.source === active.frame.contentWindow && event.data?.channel === 'editor-extension' &&
+            event.data?.token === active.token && event.data?.type === 'deactivated') finish();
+      };
+      timeout = window.setTimeout(finish, 500);
+      window.addEventListener('message', acknowledgement);
+      active.frame.contentWindow?.postMessage({ channel: 'editor-extension-host', token: active.token, type: 'deactivate', payload: {} }, '*');
+    });
     window.removeEventListener('message', active.listener);
     for (const command of active.commands) this.commands.unregister(command);
     active.frame.remove();

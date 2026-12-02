@@ -2,7 +2,7 @@ export function mountShell(root: HTMLElement): void {
   root.innerHTML = `
     <div class="app-frame">
       <header class="topbar">
-        <div class="brand-lockup"><div class="brand-mark">e</div><span>editor</span><span class="build-tag">0.25</span></div>
+        <div class="brand-lockup"><div class="brand-mark">e</div><span>editor</span><span class="build-tag">0.26</span></div>
         <div class="topbar-divider"></div>
         <button class="project-switcher" id="project-switcher" title="Open recent projects"><span class="project-dot"></span><span id="project-name">No project open</span><span class="chevron">⌄</span></button>
         <nav class="workspace-switcher" aria-label="Workspaces">
@@ -17,6 +17,7 @@ export function mountShell(root: HTMLElement): void {
           <button class="top-action" data-action="open-folder">Open folder</button>
           <button class="top-action" data-action="import-files">Import files</button>
           <button class="top-action" data-action="command-palette" title="Search commands (Ctrl/⌘+Shift+P)">Commands</button>
+          <button class="top-action" data-action="extensions" title="Manage local extension packages">Extensions</button>
           <button class="top-action" data-action="workspace-layouts" title="Save and restore workspace layouts">Workspace</button>
           <button class="top-action" data-action="project-setup" title="Configure project type, languages, frameworks, runtimes, and commands">Project Setup</button>
           <button class="top-action" data-action="search-project" title="Search project files">Search</button>
@@ -77,9 +78,10 @@ export function mountShell(root: HTMLElement): void {
         </aside>
       </div>
 
-      <footer class="statusbar"><div class="status-left"><span class="status-pill"><i></i> LOCAL</span><span id="status-project">No project</span><span class="status-divider"></span><span id="status-message">Ready</span></div><div class="status-right"><span>Foundation 0.25.0</span><span class="status-divider"></span><span id="editor-cursor-status">Ln 1, Col 1</span><span class="status-divider"></span><span>Browser-native</span></div></footer>
+      <footer class="statusbar"><div class="status-left"><span class="status-pill"><i></i> LOCAL</span><span id="status-project">No project</span><span class="status-divider"></span><span id="status-message">Ready</span></div><div class="status-right"><span>Foundation 0.26.0</span><span class="status-divider"></span><span id="editor-cursor-status">Ln 1, Col 1</span><span class="status-divider"></span><span>Browser-native</span></div></footer>
     </div>
     <input id="zip-input" type="file" accept=".zip,application/zip" hidden />
+    <input id="extension-package-input" type="file" accept=".zip,application/zip" hidden />
     <input id="files-input" type="file" multiple hidden />
     <div id="modal-root"></div>
     <div id="toast-root" class="toast-root" aria-live="polite"></div>
